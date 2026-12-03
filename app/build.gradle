@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.giga.aabridge'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.giga.aabridge'
+        // setLaunchDisplayId 是 API 26 起才有的，低于 26 没有讨论意义。
+        // v1(JAR) 签名由构建后用 apksigner 手工补（AGP 8.4 在 minSdk>=24 时强制忽略 v1）。
+        minSdk 26
+        targetSdk 34
+        versionCode 38
+        // 6.18：ucarMode（车机）格宽单独用 110dp，手机模式仍 78dp，共用列数自适应公式。
+        versionName '6.18-ucar-cell-width'
+    }
+
+    buildFeatures {
+        // AGP 8 起 AIDL 默认关闭；ITaskService 是 app 与 Shizuku UserService 的桥。
+        aidl true
+    }
+
+    buildTypes {
+        debug {
+            debuggable true
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+        // 源码里全是中文注释，Windows 默认 GBK 会把 UTF-8 中文当成非法字符。
+        encoding "UTF-8"
+    }
+}
+
+dependencies {
+    // 只用于 AA 侧的 CarAppService / NavigationTemplate / SurfaceCallback。
+    // 不引入任何高德 SDK —— 桥接层和高德底包完全解耦。
+    implementation 'androidx.car.app:app:1.7.0'
+
+    // Shizuku：让 app 能把 AA 的 Surface 交给一个跑在 shell 身份下的 UserService。
+    // 该进程持有 ADD_TRUSTED_DISPLAY / CAPTURE_VIDEO_OUTPUT / INJECT_EVENTS，
+    // 才能建出「可承载 Activity」的虚拟屏（普通 app 建不了，见 BridgeDisplay 注释）。
+    implementation(name: 'shizuku-aidl-13.1.5', ext: 'aar')
+    implementation(name: 'shizuku-api-13.1.5', ext: 'aar')
+    implementation(name: 'shizuku-provider-13.1.5', ext: 'aar')
+}

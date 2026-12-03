@@ -1,0 +1,22 @@
+# Gradle 构建产物
+.gradle/
+build/
+app/build/
+*.dex
+
+# 本地 SDK 路径，机器相关
+local.properties
+
+# APK / 第三方预编译包（源码仓库不需要，构建依赖的 AAR 在 app/libs/ 下保留）
+*.apk
+*.jar
+
+# 反编译产物与备份
+hurx/
+_bak_lock/
+*.bak-*
+
+# 调试时导出的 UI dump / 临时 XML
+u*.xml
+sz.xml
+build_log.txt

@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Car App 的模板与宿主 Surface：少了这两个，NavigationTemplate 拿不到 Surface -->
+    <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
+    <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
+
+    <!-- 镜像主屏：MediaProjection 在 Android 10+ 必须跑在 mediaProjection 类型的前台服务里 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- 为虚拟屏补输入视口：monitorGestureInput 需要 MONITOR_INPUT（签名权限，root 下 pm grant） -->
+    <uses-permission android:name="android.permission.MONITOR_INPUT" />
+    <uses-permission android:name="android.permission.INJECT_EVENTS" />
+
+    <!-- 目标 app 的包可见性。Android 11+ 不声明就只能看见系统白名单里的包。 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <uses-feature android:name="android.hardware.type.automotive" android:required="false" />
+
+    <application
+        android:allowBackup="true"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <!-- 模板类 Car App 必须声明 template。写 navigation 会被
+             CAR.VALIDATOR 以 "Uses for TEMPLATE not defined" 拒掉，launcher 不出现。 -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+        <meta-data
+            android:name="androidx.car.app.minCarApiLevel"
+            android:value="2" />
+
+        <!-- NAVIGATION 类目是唯一能拿到宿主 Surface 的模板 -->
+        <service
+            android:name=".aa.BridgeCarAppService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="androidx.car.app.CarAppService" />
+                <category android:name="androidx.car.app.category.NAVIGATION" />
+            </intent-filter>
+        </service>
+
+        <!-- Shizuku 的 binder 靠这个 provider 注入；不声明它，pingBinder() 永远是 false。
+             authority 必须正好是 <applicationId>.shizuku。 -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false" />
+
+        <service
+            android:name=".core.MirrorService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <!-- 手机端配置 + 不连 AA 也能做的虚拟屏自检 -->
+        <activity
+            android:name=".ui.SelfTestActivity"
+            android:exported="true"
+            android:label="@string/selftest_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 飞屏版布局覆盖助手：用桥的 root 把 sdcard 上的 JSON 写进高德私有目录 -->
+        <receiver
+            android:name=".priv.FlyscreenReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.giga.aabridge.FLY" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 调试：adb 广播手动改虚拟屏几何，用来单独验证自适应链路 -->
+        <receiver
+            android:name=".priv.DebugReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.giga.aabridge.RESIZE" />
+            </intent-filter>
+        </receiver>
+
+    </application>
+
+</manifest>

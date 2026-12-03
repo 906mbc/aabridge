@@ -1,0 +1,53 @@
+{
+  "default": "amapauto_task",
+  "presets": [
+    {
+      "id": "amapauto_task",
+      "label": "高德车机版 · 完整界面（搬屏）",
+      "package": "com.autonavi.amapauto",
+      "activity": "com.autonavi.auto.MainMapActivity",
+      "mode": "task",
+      "w": 1280,
+      "h": 720,
+      "dpi": 160
+    },
+    {
+      "id": "amapauto_flyscreen",
+      "label": "高德车机版 · 飞屏副屏（只投地图）",
+      "package": "com.autonavi.amapauto",
+      "activity": "com.autonavi.auto.MainMapActivity",
+      "mode": "presentation",
+      "w": 1920,
+      "h": 720,
+      "dpi": 240
+    },
+    {
+      "id": "amapauto_launcher",
+      "label": "高德车机版 · 默认入口",
+      "package": "com.autonavi.amapauto",
+      "activity": "",
+      "mode": "presentation"
+    },
+    {
+      "id": "screen_mirror",
+      "label": "整屏镜像 · 手机主屏原样",
+      "package": "",
+      "activity": "",
+      "mode": "mirror"
+    },
+    {
+      "id": "maps",
+      "label": "Google Maps（对照）",
+      "package": "com.google.android.apps.maps",
+      "activity": "",
+      "mode": "task"
+    },
+    {
+      "id": "chrome",
+      "label": "Chrome Dev（对照）",
+      "package": "com.chrome.dev",
+      "activity": "",
+      "mode": "task"
+    }
+  ]
+}

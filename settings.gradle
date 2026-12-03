@@ -1,0 +1,18 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+        // Shizuku SDK 用本地 aar（离线构建，且只需 api + provider 两个包）。
+        flatDir { dirs "$rootDir/app/libs" }
+    }
+}
+rootProject.name = "AmapAABridge"
+include ':app'

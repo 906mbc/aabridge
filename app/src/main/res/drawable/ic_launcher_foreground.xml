@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- ===== 投影层：两个设备向右下偏移的暗色副本，制造悬浮立体感 ===== -->
+    <path android:fillColor="#0B1259" android:fillAlpha="0.26"
+        android:pathData="M54,45 H78 A8,8 0 0 1 86,53 V68 A8,8 0 0 1 78,76 H54 A8,8 0 0 1 46,68 V53 A8,8 0 0 1 54,45 Z" />
+    <path android:fillColor="#0B1259" android:fillAlpha="0.26"
+        android:pathData="M28,52 H42 A5,5 0 0 1 47,57 V75 A5,5 0 0 1 42,80 H28 A5,5 0 0 1 23,75 V57 A5,5 0 0 1 28,52 Z" />
+
+    <!-- ===== 车机屏：渐变面 + 窄描边 + 左上高光 + 导航路线 ===== -->
+    <path android:pathData="M52,42 H78 A8,8 0 0 1 86,50 V66 A8,8 0 0 1 78,74 H52 A8,8 0 0 1 44,66 V50 A8,8 0 0 1 52,42 Z"
+        android:strokeColor="#1B2358" android:strokeWidth="1.5">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="48" android:startY="44" android:endX="86" android:endY="72">
+                <item android:offset="0" android:color="#FFFFFF" />
+                <item android:offset="1" android:color="#DCE7FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- 屏幕左上高光斜切 -->
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.55"
+        android:pathData="M48,50 A8,8 0 0 1 52,43 H62 L48,57 Z" />
+    <!-- 屏内导航路线 -->
+    <path android:fillColor="#00000000" android:strokeColor="#00BFA5" android:strokeWidth="5"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M57,66 V59 Q57,55 61,55 H68 Q72,55 72,51 V50" />
+    <path android:fillColor="#1B2358"
+        android:pathData="M53.5,66 A3.5,3.5 0 1,0 60.5,66 A3.5,3.5 0 1,0 53.5,66 Z" />
+    <path android:fillColor="#1B2358"
+        android:pathData="M69,54 L77,46 L76,54 L71,51 Z" />
+
+    <!-- ===== 手机：渐变面 + 窄描边 + 高光 + 应用列表 ===== -->
+    <path android:pathData="M28,50 H42 A5,5 0 0 1 47,55 V73 A5,5 0 0 1 42,78 H28 A5,5 0 0 1 23,73 V55 A5,5 0 0 1 28,50 Z"
+        android:strokeColor="#1B2358" android:strokeWidth="1.5">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="24" android:startY="52" android:endX="46" android:endY="78">
+                <item android:offset="0" android:color="#FFC9D6" />
+                <item android:offset="1" android:color="#FF8FA8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.35"
+        android:pathData="M25,55 A5,5 0 0 1 28,51 H33 L25,59 Z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M31,58 H43 A1.6,1.6 0 0 1 43,61.2 H31 A1.6,1.6 0 0 1 31,58 Z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M31,64 H43 A1.6,1.6 0 0 1 43,67.2 H31 A1.6,1.6 0 0 1 31,64 Z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M31,70 H39 A1.6,1.6 0 0 1 39,73.2 H31 A1.6,1.6 0 0 1 31,70 Z" />
+    <path android:fillColor="#1B2358"
+        android:pathData="M33,53 H39 A1.4,1.4 0 0 1 39,55.8 H33 A1.4,1.4 0 0 1 33,53 Z" />
+
+    <!-- ===== 投屏轨迹：浅弧改为带明确箭头的抛射线，三层立体（阴影/主体/高光） ===== -->
+    <path android:fillColor="#00000000" android:strokeColor="#C98900" android:strokeAlpha="0.5"
+        android:strokeWidth="6.5" android:strokeLineCap="round"
+        android:pathData="M37,49 Q53,35 70,41" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFC93C"
+        android:strokeWidth="6" android:strokeLineCap="round"
+        android:pathData="M36,48 Q52,34 69,40" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFF0AE" android:strokeAlpha="0.8"
+        android:strokeWidth="1.6" android:strokeLineCap="round"
+        android:pathData="M37.5,45 Q52,32 68,37.5" />
+    <!-- 箭头头部：指向车机屏的实心三角 -->
+    <path android:fillColor="#FFC93C" android:strokeColor="#1B2358" android:strokeWidth="1.2"
+        android:pathData="M68,35 L77,41 L68,47 Z" />
+</vector>
