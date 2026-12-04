@@ -12,9 +12,9 @@ android {
         // v1(JAR) 签名由构建后用 apksigner 手工补（AGP 8.4 在 minSdk>=24 时强制忽略 v1）。
         minSdk 26
         targetSdk 34
-        versionCode 38
-        // 6.18：ucarMode（车机）格宽单独用 110dp，手机模式仍 78dp，共用列数自适应公式。
-        versionName '6.18-ucar-cell-width'
+        versionCode 40
+        // 6.20：列表剔除未安装/被停用的 app；锁定的 app 卸载后自动回退锁定自身。
+        versionName '6.20-prune-uninstalled'
     }
 
     buildFeatures {

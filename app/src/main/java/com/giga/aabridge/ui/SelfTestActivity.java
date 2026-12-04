@@ -46,9 +46,11 @@ public final class SelfTestActivity extends Activity {
 
     /** 手机模式每格目标宽度（dp）：列数 = 可用宽度 / 它，向下取整，尽量多显示。 */
     private static final float CELL_MIN_DP = 78f;
-    /** 车机模式（ucarMode）格宽：远距离观看，格子更大、列更少，避免 16 列太挤。 */
-    private static final float CELL_MIN_DP_UCAR = 110f;
+    /** 车机模式（ucarMode）格宽：远距离观看，格子更大、列更少。 */
+    private static final float CELL_MIN_DP_UCAR = 220f;
     private static final int ICON_DP = 48;
+    /** 车机模式图标 144dp，配 220dp 格宽；手机模式仍 48dp。 */
+    private static final int ICON_DP_UCAR = 144;
 
     private static final class AppItem {
         final TargetSpec spec;
@@ -257,7 +259,8 @@ public final class SelfTestActivity extends Activity {
                 box.setPadding(dp(4), dp(10), dp(4), dp(8));
 
                 ImageView iv = new ImageView(SelfTestActivity.this);
-                iv.setLayoutParams(new LinearLayout.LayoutParams(dp(ICON_DP), dp(ICON_DP)));
+                int iconDp = ucarMode ? ICON_DP_UCAR : ICON_DP;
+                iv.setLayoutParams(new LinearLayout.LayoutParams(dp(iconDp), dp(iconDp)));
                 iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
                 box.addView(iv);
 
