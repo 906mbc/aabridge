@@ -155,14 +155,15 @@ public final class SelfTestActivity extends Activity {
         title.setPadding(dp(18), dp(18), dp(18), dp(4));
         root.addView(title);
 
-        TextView hint = new TextView(this);
-        hint.setText(ucarMode
-                ? "点图标即打开应用（车机模式）。"
-                : "点图标即锁定，Android Auto 车机画面显示这个应用。");
-        hint.setTextColor(Color.rgb(0x55, 0x55, 0x55));
-        hint.setTextSize(12f);
-        hint.setPadding(dp(18), 0, dp(18), dp(6));
-        root.addView(hint);
+        // 车机模式不显示提示文字，界面更干净；手机模式保留说明。
+        if (!ucarMode) {
+            TextView hint = new TextView(this);
+            hint.setText("点图标即锁定，Android Auto 车机画面显示这个应用。");
+            hint.setTextColor(Color.rgb(0x55, 0x55, 0x55));
+            hint.setTextSize(12f);
+            hint.setPadding(dp(18), 0, dp(18), dp(6));
+            root.addView(hint);
+        }
 
         if (!ucarMode) {
             lockedView = new TextView(this);
@@ -183,9 +184,8 @@ public final class SelfTestActivity extends Activity {
         grid.setOnItemClickListener((AdapterView<?> parent, View v, int pos, long id) -> {
             AppItem it = items.get(pos);
             if (ucarMode) {
-                // 车机模式：直接把 app 打开到主屏，不改锁定配置、不搬虚拟屏。
-                Toast.makeText(this, TargetLauncher.openOnMain(this, it.spec),
-                        Toast.LENGTH_SHORT).show();
+                // 车机模式：直接把 app 打开到主屏，不改锁定配置、不搬虚拟屏，也不弹提示。
+                TargetLauncher.openOnMain(this, it.spec);
                 return;
             }
             TargetCatalog.saveCurrent(this, it.spec);
