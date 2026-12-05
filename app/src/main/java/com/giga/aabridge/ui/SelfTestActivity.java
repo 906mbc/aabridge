@@ -148,12 +148,15 @@ public final class SelfTestActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         setLauncherBackground(root);
 
-        TextView title = new TextView(this);
-        title.setText(ucarMode ? "选择应用" : "选择投屏应用");
-        title.setTextColor(Color.rgb(0x21, 0x21, 0x21));
-        title.setTextSize(20f);
-        title.setPadding(dp(18), dp(18), dp(18), dp(4));
-        root.addView(title);
+        // 车机模式隐藏标题栏，只留图标；手机模式保留标题。
+        if (!ucarMode) {
+            TextView title = new TextView(this);
+            title.setText("选择投屏应用");
+            title.setTextColor(Color.rgb(0x21, 0x21, 0x21));
+            title.setTextSize(20f);
+            title.setPadding(dp(18), dp(18), dp(18), dp(4));
+            root.addView(title);
+        }
 
         // 车机模式不显示提示文字，界面更干净；手机模式保留说明。
         if (!ucarMode) {
