@@ -12,9 +12,9 @@ android {
         // v1(JAR) 签名由构建后用 apksigner 手工补（AGP 8.4 在 minSdk>=24 时强制忽略 v1）。
         minSdk 26
         targetSdk 34
-        // 6.21：adaptive icon；ucarMode 图标固定 98px、壁纸暗色背景、横纵间距均匀居中。
+        // 6.21：adaptive icon；ucarMode 图标固定 98px、launcher 灰背景、横纵间距均匀居中。
         // 6.21 + master 6.20：合入未安装 app 剔除与锁定目标卸载回退。
-        versionCode 46
+        versionCode 47
         versionName '6.21-adaptive-icon-98px'
     }
 

@@ -19,7 +19,7 @@ Shizuku UserService（shell 身份，:task 进程）
 ## 功能
 
 - **AA 侧只做一件事**：把宿主给的 Surface 交给虚拟屏，不套娃、不镜像手机主屏。
-- **主界面是应用抽屉**：图标取 launcher 的 `ResolveInfo.loadIcon` 并统一按 adaptive icon 显示；背景用系统壁纸加暗色遮罩，跟 launcher 应用列表一致，白色图标也看得清。点击即锁定目标。
+- **主界面是应用抽屉**：图标取 launcher 的 `ResolveInfo.loadIcon` 并统一按 adaptive icon 显示；背景用手机 launcher 应用列表同款中灰色（#C6C6C6），白色图标也看得清。点击即锁定目标。
 - **三种上屏模式**（`TargetSpec.mode`）：
   | 模式 | 做法 | 适用 |
   |---|---|---|
@@ -55,7 +55,7 @@ gradle -p <repo> --offline :app:assembleDebug
 
 产物：`app/build/outputs/apk/debug/app-debug.apk`。
 
-当前版本 `6.21-adaptive-icon-98px`（versionCode 46）。debug 构建使用 Android Debug 签名；覆盖安装需要签名一致，换签名请先卸载旧版。
+当前版本 `6.21-adaptive-icon-98px`（versionCode 47）。debug 构建使用 Android Debug 签名；覆盖安装需要签名一致，换签名请先卸载旧版。
 
 ## 安装
 
@@ -194,5 +194,5 @@ adb shell am broadcast -n com.giga.aabridge/.priv.FlyscreenReceiver \
 | 6.16 | 主界面支持 `--ez isUcarMode true`，点图标直接打开 app |
 | 6.17 | 列数改在 `onMeasure` 计算（修复卡在 2 列），格宽 78dp |
 | 6.18 | 车机模式格宽单独用 110dp，手机模式仍 78dp |
-| 6.21 | 抽屉图标统一按 adaptive icon 显示；车机模式图标固定 98px、壁纸暗色背景、横纵间距均匀居中 |
+| 6.21 | 抽屉图标统一按 adaptive icon 显示；车机模式图标固定 98px、launcher 灰色背景 (#C6C6C6)、横纵间距均匀居中 |
 | 6.21+ | 合入 master 6.20：列表剔除未安装/停用 app，锁定目标卸载后自动回退锁定自身 |

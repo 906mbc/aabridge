@@ -1,7 +1,6 @@
 package com.giga.aabridge.ui;
 
 import android.app.Activity;
-import android.app.WallpaperManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -10,7 +9,6 @@ import android.graphics.Color;
 import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.LayerDrawable;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -58,9 +56,8 @@ public final class SelfTestActivity extends Activity {
     private static final int ICON_DP = 48;
     /** 车机模式图标尺寸：固定 98 物理像素（原来是约 120px，偏大）。 */
     private static final int ICON_PX_UCAR = 98;
-    /** 抽屉背景：跟 launcher 应用列表一样透出壁纸，再盖一层暗色遮罩，白色 adaptive icon 才看得清。 */
-    private static final int LAUNCHER_SCRIM = Color.argb(0xD9, 0x12, 0x12, 0x14);
-    private static final int LAUNCHER_BG_FALLBACK = Color.rgb(0x1B, 0x1B, 0x1F);
+    /** 抽屉背景：取手机 launcher 应用列表同款中灰色（截图取样 #C6C6C6），白色 adaptive icon 在灰底上才看得清。 */
+    private static final int LAUNCHER_BG = Color.rgb(0xC6, 0xC6, 0xC6);
 
     private static final class AppItem {
         final TargetSpec spec;
@@ -153,7 +150,7 @@ public final class SelfTestActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText(ucarMode ? "选择应用" : "选择投屏应用");
-        title.setTextColor(Color.WHITE);
+        title.setTextColor(Color.rgb(0x21, 0x21, 0x21));
         title.setTextSize(20f);
         title.setPadding(dp(18), dp(18), dp(18), dp(4));
         root.addView(title);
@@ -162,14 +159,14 @@ public final class SelfTestActivity extends Activity {
         hint.setText(ucarMode
                 ? "点图标即打开应用（车机模式）。"
                 : "点图标即锁定，Android Auto 车机画面显示这个应用。");
-        hint.setTextColor(Color.rgb(0xB5, 0xBB, 0xC4));
+        hint.setTextColor(Color.rgb(0x55, 0x55, 0x55));
         hint.setTextSize(12f);
         hint.setPadding(dp(18), 0, dp(18), dp(6));
         root.addView(hint);
 
         if (!ucarMode) {
             lockedView = new TextView(this);
-            lockedView.setTextColor(Color.rgb(0x82, 0xC6, 0xFF));
+            lockedView.setTextColor(Color.rgb(0x16, 0x77, 0xFF));
             lockedView.setTextSize(13f);
             lockedView.setPadding(dp(18), 0, dp(18), dp(10));
             root.addView(lockedView);
@@ -207,23 +204,9 @@ public final class SelfTestActivity extends Activity {
         refreshLocked();
     }
 
-    /** 用系统壁纸 + 暗色遮罩做背景，接近 launcher 应用列表；取不到壁纸时退回纯色。 */
+    /** 背景用手机 launcher 应用列表同款中灰色，不用壁纸/遮罩。 */
     private void setLauncherBackground(View root) {
-        Drawable wallpaper = null;
-        try {
-            wallpaper = WallpaperManager.getInstance(this).getDrawable();
-        } catch (RuntimeException ignored) {
-            // 某些 ROM 不给读壁纸，直接用纯色兜底。
-        }
-        if (wallpaper == null) {
-            root.setBackgroundColor(LAUNCHER_BG_FALLBACK);
-            return;
-        }
-        Drawable scrim = new ColorDrawable(LAUNCHER_SCRIM);
-        LayerDrawable bg = new LayerDrawable(new Drawable[]{wallpaper, scrim});
-        bg.setLayerGravity(0, Gravity.FILL);
-        bg.setLayerGravity(1, Gravity.FILL);
-        root.setBackground(bg);
+        root.setBackgroundColor(LAUNCHER_BG);
     }
 
     private void buildTargetList() {
@@ -331,7 +314,7 @@ public final class SelfTestActivity extends Activity {
                         LinearLayout.LayoutParams.WRAP_CONTENT));
                 tv.setGravity(Gravity.CENTER);
                 tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f);
-                tv.setTextColor(Color.rgb(0xE8, 0xEA, 0xEE));
+                tv.setTextColor(Color.rgb(0x21, 0x21, 0x21));
                 tv.setMaxLines(1);
                 tv.setEllipsize(TextUtils.TruncateAt.END);
                 box.addView(tv);
@@ -344,7 +327,7 @@ public final class SelfTestActivity extends Activity {
             h.icon.setImageDrawable(it.icon);
             h.label.setText(it.spec.label);
             box.setBackgroundColor(!ucarMode && TextUtils.equals(it.spec.pkg, lockedPkg)
-                    ? Color.argb(0x42, 0x42, 0xA5, 0xFF) : Color.TRANSPARENT);
+                    ? Color.argb(0x42, 0x42, 0xA5, 0xFF) : Color.TRANSPARENT); // 锁定高亮：半透明蓝，灰底上可见
             return box;
         }
     }
