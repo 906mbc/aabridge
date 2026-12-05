@@ -48,8 +48,8 @@ public final class SelfTestActivity extends Activity {
 
     /** 手机模式每格目标宽度（dp）：列数 = 可用宽度 / 它，向下取整，尽量多显示。 */
     private static final float CELL_MIN_DP = 78f;
-    /** 车机模式（ucarMode）格宽：图标固定 98px，格宽加大以留出更宽的列间距。 */
-    private static final float CELL_MIN_DP_UCAR = 116f;
+    /** 车机模式（ucarMode）格宽：图标固定 98px + 少量留白，列数按宽度自适应，横竖屏都尽量多显示。 */
+    private static final float CELL_EXTRA_DP_UCAR = 16f;
     /** 车机模式横/纵间距，比手机模式更松，避免图标挨得太近。 */
     private static final float H_SPACING_DP_UCAR = 12f;
     private static final float V_SPACING_DP_UCAR = 20f;
@@ -76,7 +76,11 @@ public final class SelfTestActivity extends Activity {
         AutoGrid(Context ctx, float cellDp, float horizontalSpacingDp,
                  float verticalSpacingDp, boolean ucarMode) {
             super(ctx);
-            cellPx = Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP,
+            // 车机模式格宽按图标 98px + 少量留白算，列数随屏幕宽度自适应；
+            // 手机模式仍按 dp 格宽。
+            cellPx = ucarMode
+                    ? ICON_PX_UCAR + dp(ctx, CELL_EXTRA_DP_UCAR)
+                    : Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP,
                     cellDp, ctx.getResources().getDisplayMetrics()));
             setHorizontalSpacing(dp(ctx, horizontalSpacingDp));
             setVerticalSpacing(dp(ctx, verticalSpacingDp));
@@ -179,7 +183,7 @@ public final class SelfTestActivity extends Activity {
         buildTargetList();
         adapter = new AppAdapter();
         AutoGrid grid = new AutoGrid(this,
-                ucarMode ? CELL_MIN_DP_UCAR : CELL_MIN_DP,
+                CELL_MIN_DP,
                 ucarMode ? H_SPACING_DP_UCAR : 4f,
                 ucarMode ? V_SPACING_DP_UCAR : 10f,
                 ucarMode);
