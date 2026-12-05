@@ -55,7 +55,7 @@ gradle -p <repo> --offline :app:assembleDebug
 
 产物：`app/build/outputs/apk/debug/app-debug.apk`。
 
-当前版本 `6.21-adaptive-icon-98px`（versionCode 45）。debug 构建使用 Android Debug 签名；覆盖安装需要签名一致，换签名请先卸载旧版。
+当前版本 `6.21-adaptive-icon-98px`（versionCode 46）。debug 构建使用 Android Debug 签名；覆盖安装需要签名一致，换签名请先卸载旧版。
 
 ## 安装
 
@@ -195,3 +195,4 @@ adb shell am broadcast -n com.giga.aabridge/.priv.FlyscreenReceiver \
 | 6.17 | 列数改在 `onMeasure` 计算（修复卡在 2 列），格宽 78dp |
 | 6.18 | 车机模式格宽单独用 110dp，手机模式仍 78dp |
 | 6.21 | 抽屉图标统一按 adaptive icon 显示；车机模式图标固定 98px、壁纸暗色背景、横纵间距均匀居中 |
+| 6.21+ | 合入 master 6.20：列表剔除未安装/停用 app，锁定目标卸载后自动回退锁定自身 |

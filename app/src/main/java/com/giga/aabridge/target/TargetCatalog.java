@@ -3,6 +3,7 @@ package com.giga.aabridge.target;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 
@@ -39,6 +40,26 @@ public final class TargetCatalog {
     }
 
     /**
+     * 包是否真的已安装（且未被停用）。
+     *
+     * <p>{@link PackageManager#queryIntentActivities} 在部分 ROM 上会返回已卸载但残留
+     * 幽灵入口、或被停用（disabled）但仍在 launcher 列表里的包。这里用
+     * {@link PackageManager#getApplicationInfo} 二次确认，只有 {@code FLAG_INSTALLED}
+     * 置位、且 {@code enabled} 为真才算数 —— 列表加载和锁定回退都依赖它。
+     */
+    public static boolean isInstalled(Context ctx, String pkg) {
+        if (pkg == null || pkg.isEmpty()) {
+            return false;
+        }
+        try {
+            ApplicationInfo ai = ctx.getPackageManager().getApplicationInfo(pkg, 0);
+            return (ai.flags & ApplicationInfo.FLAG_INSTALLED) != 0 && ai.enabled;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
+    }
+
+    /**
      * 按包名套用内置入口 / 参数。
      *
      * <p>高德手机版如果走 LAUNCHER 入口，会在虚拟屏里跳回主屏或者停到锁屏页；
@@ -71,9 +92,21 @@ public final class TargetCatalog {
      * <p>主界面选包后立即 {@link #saveCurrent} 写入 SharedPreferences；这里读同一份配置，
      * 所以「主界面锁定谁，AA 侧就显示谁」。读出来再过一遍 {@link #normalize}，
      * 保证高德手机版总是走 UcarMapActivity + 车机参数。
+     *
+     * <p>如果锁定的包已经被卸载，回退到锁定自身（AABridge 自己），并把持久化值一并改掉，
+     * 避免下一次启动还指向一个不存在的 app。
      */
     public static TargetSpec forCar(Context ctx) {
-        return normalize(current(ctx));
+        TargetSpec cur = current(ctx);
+        String self = ctx.getPackageName();
+        if (cur.pkg != null && !cur.pkg.isEmpty()
+                && !cur.isMirrorMode() && !isInstalled(ctx, cur.pkg)) {
+            TargetSpec selfSpec = new TargetSpec(self, "AABridge（自身）", self, "",
+                    TargetSpec.MODE_TASK, 0, 0, 0);
+            saveCurrent(ctx, selfSpec);
+            return selfSpec;
+        }
+        return normalize(cur);
     }
 
     public static List<TargetSpec> presets(Context ctx) {
@@ -107,6 +140,10 @@ public final class TargetCatalog {
             }
             String pkg = ri.activityInfo.packageName;
             if (pkg.equals(selfPackage) || pkg.startsWith("com.android.")) {
+                continue;
+            }
+            // 二次确认真的还在：部分 ROM 的 queryIntentActivities 会带出已卸载的幽灵入口。
+            if (!isInstalled(ctx, pkg)) {
                 continue;
             }
             CharSequence label = ri.loadLabel(pm);
