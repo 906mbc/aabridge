@@ -46,16 +46,13 @@ import java.util.Map;
  */
 public final class SelfTestActivity extends Activity {
 
-    /** 手机模式每格目标宽度（dp）：列数 = 可用宽度 / 它，向下取整，尽量多显示。 */
-    private static final float CELL_MIN_DP = 78f;
-    /** 车机模式（ucarMode）格宽：图标固定 98px + 少量留白，列数按宽度自适应，横竖屏都尽量多显示。 */
-    private static final float CELL_EXTRA_DP_UCAR = 16f;
-    /** 车机模式横/纵间距，比手机模式更松，避免图标挨得太近。 */
-    private static final float H_SPACING_DP_UCAR = 12f;
-    private static final float V_SPACING_DP_UCAR = 20f;
+    /** 每格留白（dp）：格宽 = 图标宽 + 它，手机模式用。 */
+    private static final float CELL_PADDING_DP = 30f;
     private static final int ICON_DP = 48;
-    /** 车机模式图标尺寸：固定 98 物理像素（原来是约 120px，偏大）。 */
-    private static final int ICON_PX_UCAR = 98;
+    /** 车机模式图标宽度 = 当前 display 宽度 / 13：车机虚拟屏 1280 宽时正好约 98px，不写死像素。 */
+    private static final float UCAR_ICON_WIDTH_DIVISOR = 13f;
+    /** 车机模式图标占格宽的比例，其余为四周留白（0.7 = 图标 70%、留白 30%，给文字留够宽度）。 */
+    private static final float UCAR_ICON_CELL_RATIO = 0.7f;
     /** 抽屉背景：取手机 launcher 应用列表同款中灰色（截图取样 #C6C6C6），白色 adaptive icon 在灰底上才看得清。 */
     private static final int LAUNCHER_BG = Color.rgb(0xC6, 0xC6, 0xC6);
 
@@ -69,33 +66,18 @@ public final class SelfTestActivity extends Activity {
         }
     }
 
-    /** 按真实可用宽度定列数：横屏越宽列越多，竖屏收窄，始终尽量铺满。 */
+    /** 按真实可用宽度定列数：横屏越宽列越多，竖屏收窄，始终尽量铺满。两种模式共用这套逻辑。 */
     private static final class AutoGrid extends GridView {
         private final int cellPx;
 
-        AutoGrid(Context ctx, float cellDp, float horizontalSpacingDp,
-                 float verticalSpacingDp, boolean ucarMode) {
+        AutoGrid(Context ctx, int cellPxArg) {
             super(ctx);
-            // 车机模式格宽按图标 98px + 少量留白算，列数随屏幕宽度自适应；
-            // 手机模式仍按 dp 格宽。
-            cellPx = ucarMode
-                    ? ICON_PX_UCAR + dp(ctx, CELL_EXTRA_DP_UCAR)
-                    : Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP,
-                    cellDp, ctx.getResources().getDisplayMetrics()));
-            setHorizontalSpacing(dp(ctx, horizontalSpacingDp));
-            setVerticalSpacing(dp(ctx, verticalSpacingDp));
-            // STRETCH_SPACING_UNIFORM 依赖明确的列宽；不设会让 GridView 按 0 宽算列，
-            // 车机上表现为图标区全黑、一个图标都画不出来。
+            cellPx = cellPxArg;
             setColumnWidth(cellPx);
-            if (ucarMode) {
-                // 多余宽度全部均匀分配到列间距，横向留白一致；内容整体居中，不再贴着顶部。
-                setStretchMode(GridView.STRETCH_SPACING_UNIFORM);
-                setGravity(Gravity.CENTER);
-                setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 12));
-            } else {
-                setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
-                setPadding(dp(ctx, 8), dp(ctx, 4), dp(ctx, 8), dp(ctx, 8));
-            }
+            setHorizontalSpacing(dp(ctx, 4));
+            setVerticalSpacing(dp(ctx, 10));
+            setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
+            setPadding(dp(ctx, 8), dp(ctx, 4), dp(ctx, 8), dp(ctx, 8));
             setClipToPadding(false);
         }
 
@@ -110,7 +92,7 @@ public final class SelfTestActivity extends Activity {
             int width = MeasureSpec.getSize(widthMeasureSpec);
             int avail = width - getPaddingLeft() - getPaddingRight();
             if (avail > 0 && cellPx > 0) {
-                // 列数要把列间距算进去，否则 STRETCH_SPACING_UNIFORM 下会溢出。
+                // 列数要把列间距算进去（与手机模式原有逻辑一致）。
                 int cols = Math.max(2, avail / (cellPx + getHorizontalSpacing()));
                 if (cols != getNumColumns()) {
                     setNumColumns(cols);
@@ -130,6 +112,7 @@ public final class SelfTestActivity extends Activity {
 
     private final List<AppItem> items = new ArrayList<>();
     private AppAdapter adapter;
+    private int iconPx;
     private TextView lockedView;
     private String lockedPkg;
     private boolean ucarMode;
@@ -182,11 +165,20 @@ public final class SelfTestActivity extends Activity {
 
         buildTargetList();
         adapter = new AppAdapter();
-        AutoGrid grid = new AutoGrid(this,
-                CELL_MIN_DP,
-                ucarMode ? H_SPACING_DP_UCAR : 4f,
-                ucarMode ? V_SPACING_DP_UCAR : 10f,
-                ucarMode);
+        if (ucarMode) {
+            // 车机模式：图标取 display 长边的 1/13（车机虚拟屏长边 1280 时约 98px）。
+            // 用长边而非 widthPixels：横竖屏切换/旋转时长边不变，基准稳定；不写死像素。
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            int longSide = Math.max(dm.widthPixels, dm.heightPixels);
+            iconPx = Math.round(longSide / UCAR_ICON_WIDTH_DIVISOR);
+        } else {
+            // 手机模式保持原样：图标 48dp，格宽 78dp。
+            iconPx = dp(ICON_DP);
+        }
+        int cellPx = ucarMode
+                ? Math.round(iconPx / UCAR_ICON_CELL_RATIO)
+                : dp(ICON_DP + CELL_PADDING_DP);
+        AutoGrid grid = new AutoGrid(this, cellPx);
         grid.setAdapter(adapter);
         grid.setOnItemClickListener((AdapterView<?> parent, View v, int pos, long id) -> {
             AppItem it = items.get(pos);
@@ -300,27 +292,27 @@ public final class SelfTestActivity extends Activity {
                 box = new LinearLayout(SelfTestActivity.this);
                 box.setOrientation(LinearLayout.VERTICAL);
                 box.setGravity(Gravity.CENTER);
-                // 车机模式给图标和文字更均衡的上下留白，避免行与行挤在一起。
-                if (ucarMode) {
-                    box.setPadding(dp(6), dp(14), dp(6), dp(12));
-                } else {
-                    box.setPadding(dp(4), dp(10), dp(4), dp(8));
-                }
+                box.setPadding(dp(4), dp(10), dp(4), dp(8));
 
                 ImageView iv = new ImageView(SelfTestActivity.this);
-                // 车机模式图标固定 98px（原约 120px 偏大），手机模式保持 48dp。
-                int iconPx = ucarMode ? ICON_PX_UCAR : dp(ICON_DP);
+                // 图标尺寸按模式算好：车机随 display 宽度自适应，手机固定 48dp。
                 iv.setLayoutParams(new LinearLayout.LayoutParams(iconPx, iconPx));
                 // adaptive icon 按 mask 裁切，CENTER_CROP 让前景铺满图标区域。
                 iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 box.addView(iv);
 
                 TextView tv = new TextView(SelfTestActivity.this);
+                // 文字宽度跟格子一致并居中，不再让文字溢出到列间距（会被格子裁掉首字母）。
                 tv.setLayoutParams(new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT));
                 tv.setGravity(Gravity.CENTER);
-                tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f);
+                // 车机文字按图标比例缩放（不依赖 density），手机保持 12dp。
+                if (ucarMode) {
+                    tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, iconPx / 7f);
+                } else {
+                    tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f);
+                }
                 tv.setTextColor(Color.rgb(0x21, 0x21, 0x21));
                 tv.setMaxLines(1);
                 tv.setEllipsize(TextUtils.TruncateAt.END);
