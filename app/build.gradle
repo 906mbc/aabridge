@@ -12,9 +12,9 @@ android {
         // v1(JAR) 签名由构建后用 apksigner 手工补（AGP 8.4 在 minSdk>=24 时强制忽略 v1）。
         minSdk 26
         targetSdk 34
-        versionCode 38
-        // 6.18：ucarMode（车机）格宽单独用 110dp，手机模式仍 78dp，共用列数自适应公式。
-        versionName '6.18-ucar-cell-width'
+        // 6.21：adaptive icon；ucarMode 图标固定 98px、壁纸暗色背景、横纵间距均匀居中。
+        versionCode 45
+        versionName '6.21-adaptive-icon-98px'
     }
 
     buildFeatures {

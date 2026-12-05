@@ -1,12 +1,16 @@
 package com.giga.aabridge.ui;
 
 import android.app.Activity;
+import android.app.WallpaperManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
+import android.graphics.drawable.AdaptiveIconDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.LayerDrawable;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -34,9 +38,9 @@ import java.util.Map;
 /**
  * 手机端主界面：做成系统抽屉那样的图标网格，点选即锁定投屏目标。
  *
- * <p>图标直接取 {@link ResolveInfo#loadIcon(PackageManager)} —— 和 launcher 显示的是同一份
- * （adaptive icon 也照常渲染），不用自己画。横竖屏切换不锁方向，GridView 的列数在
- * {@link #onSizeChanged} 里按可用宽度重算，竖屏少列、横屏多列。
+ * <p>图标取自 {@link ResolveInfo#loadIcon(PackageManager)}，统一按 adaptive icon 渲染：
+ * 系统已适配的直接显示，旧版图标套一层自适应容器，保证网格里形状一致。横竖屏切换不锁方向，
+ * GridView 的列数在 {@link AutoGrid#onMeasure} 里按可用宽度重算，竖屏少列、横屏多列。
  *
  * <p>选择写入 SharedPreferences，AA 会话侧（{@link com.giga.aabridge.aa.BridgeSurface}）
  * 每次上屏都读这份配置，所以「主界面锁定谁，AA 里就显示谁」。高德手机版会被
@@ -46,9 +50,17 @@ public final class SelfTestActivity extends Activity {
 
     /** 手机模式每格目标宽度（dp）：列数 = 可用宽度 / 它，向下取整，尽量多显示。 */
     private static final float CELL_MIN_DP = 78f;
-    /** 车机模式（ucarMode）格宽：远距离观看，格子更大、列更少，避免 16 列太挤。 */
-    private static final float CELL_MIN_DP_UCAR = 110f;
+    /** 车机模式（ucarMode）格宽：图标固定 98px，格宽加大以留出更宽的列间距。 */
+    private static final float CELL_MIN_DP_UCAR = 116f;
+    /** 车机模式横/纵间距，比手机模式更松，避免图标挨得太近。 */
+    private static final float H_SPACING_DP_UCAR = 12f;
+    private static final float V_SPACING_DP_UCAR = 20f;
     private static final int ICON_DP = 48;
+    /** 车机模式图标尺寸：固定 98 物理像素（原来是约 120px，偏大）。 */
+    private static final int ICON_PX_UCAR = 98;
+    /** 抽屉背景：跟 launcher 应用列表一样透出壁纸，再盖一层暗色遮罩，白色 adaptive icon 才看得清。 */
+    private static final int LAUNCHER_SCRIM = Color.argb(0xD9, 0x12, 0x12, 0x14);
+    private static final int LAUNCHER_BG_FALLBACK = Color.rgb(0x1B, 0x1B, 0x1F);
 
     private static final class AppItem {
         final TargetSpec spec;
@@ -64,13 +76,25 @@ public final class SelfTestActivity extends Activity {
     private static final class AutoGrid extends GridView {
         private final int cellPx;
 
-        AutoGrid(Context ctx, float cellDp) {
+        AutoGrid(Context ctx, float cellDp, float horizontalSpacingDp,
+                 float verticalSpacingDp, boolean ucarMode) {
             super(ctx);
             cellPx = Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP,
                     cellDp, ctx.getResources().getDisplayMetrics()));
-            setHorizontalSpacing(dp(ctx, 4));
-            setVerticalSpacing(dp(ctx, 10));
-            setPadding(dp(ctx, 8), dp(ctx, 4), dp(ctx, 8), dp(ctx, 8));
+            setHorizontalSpacing(dp(ctx, horizontalSpacingDp));
+            setVerticalSpacing(dp(ctx, verticalSpacingDp));
+            // STRETCH_SPACING_UNIFORM 依赖明确的列宽；不设会让 GridView 按 0 宽算列，
+            // 车机上表现为图标区全黑、一个图标都画不出来。
+            setColumnWidth(cellPx);
+            if (ucarMode) {
+                // 多余宽度全部均匀分配到列间距，横向留白一致；内容整体居中，不再贴着顶部。
+                setStretchMode(GridView.STRETCH_SPACING_UNIFORM);
+                setGravity(Gravity.CENTER);
+                setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 12));
+            } else {
+                setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
+                setPadding(dp(ctx, 8), dp(ctx, 4), dp(ctx, 8), dp(ctx, 8));
+            }
             setClipToPadding(false);
         }
 
@@ -85,7 +109,8 @@ public final class SelfTestActivity extends Activity {
             int width = MeasureSpec.getSize(widthMeasureSpec);
             int avail = width - getPaddingLeft() - getPaddingRight();
             if (avail > 0 && cellPx > 0) {
-                int cols = Math.max(2, avail / cellPx);
+                // 列数要把列间距算进去，否则 STRETCH_SPACING_UNIFORM 下会溢出。
+                int cols = Math.max(2, avail / (cellPx + getHorizontalSpacing()));
                 if (cols != getNumColumns()) {
                     setNumColumns(cols);
                 }
@@ -124,11 +149,11 @@ public final class SelfTestActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.WHITE);
+        setLauncherBackground(root);
 
         TextView title = new TextView(this);
         title.setText(ucarMode ? "选择应用" : "选择投屏应用");
-        title.setTextColor(Color.BLACK);
+        title.setTextColor(Color.WHITE);
         title.setTextSize(20f);
         title.setPadding(dp(18), dp(18), dp(18), dp(4));
         root.addView(title);
@@ -137,14 +162,14 @@ public final class SelfTestActivity extends Activity {
         hint.setText(ucarMode
                 ? "点图标即打开应用（车机模式）。"
                 : "点图标即锁定，Android Auto 车机画面显示这个应用。");
-        hint.setTextColor(Color.DKGRAY);
+        hint.setTextColor(Color.rgb(0xB5, 0xBB, 0xC4));
         hint.setTextSize(12f);
         hint.setPadding(dp(18), 0, dp(18), dp(6));
         root.addView(hint);
 
         if (!ucarMode) {
             lockedView = new TextView(this);
-            lockedView.setTextColor(Color.rgb(0x16, 0x77, 0xFF));
+            lockedView.setTextColor(Color.rgb(0x82, 0xC6, 0xFF));
             lockedView.setTextSize(13f);
             lockedView.setPadding(dp(18), 0, dp(18), dp(10));
             root.addView(lockedView);
@@ -152,7 +177,11 @@ public final class SelfTestActivity extends Activity {
 
         buildTargetList();
         adapter = new AppAdapter();
-        AutoGrid grid = new AutoGrid(this, ucarMode ? CELL_MIN_DP_UCAR : CELL_MIN_DP);
+        AutoGrid grid = new AutoGrid(this,
+                ucarMode ? CELL_MIN_DP_UCAR : CELL_MIN_DP,
+                ucarMode ? H_SPACING_DP_UCAR : 4f,
+                ucarMode ? V_SPACING_DP_UCAR : 10f,
+                ucarMode);
         grid.setAdapter(adapter);
         grid.setOnItemClickListener((AdapterView<?> parent, View v, int pos, long id) -> {
             AppItem it = items.get(pos);
@@ -178,6 +207,25 @@ public final class SelfTestActivity extends Activity {
         refreshLocked();
     }
 
+    /** 用系统壁纸 + 暗色遮罩做背景，接近 launcher 应用列表；取不到壁纸时退回纯色。 */
+    private void setLauncherBackground(View root) {
+        Drawable wallpaper = null;
+        try {
+            wallpaper = WallpaperManager.getInstance(this).getDrawable();
+        } catch (RuntimeException ignored) {
+            // 某些 ROM 不给读壁纸，直接用纯色兜底。
+        }
+        if (wallpaper == null) {
+            root.setBackgroundColor(LAUNCHER_BG_FALLBACK);
+            return;
+        }
+        Drawable scrim = new ColorDrawable(LAUNCHER_SCRIM);
+        LayerDrawable bg = new LayerDrawable(new Drawable[]{wallpaper, scrim});
+        bg.setLayerGravity(0, Gravity.FILL);
+        bg.setLayerGravity(1, Gravity.FILL);
+        root.setBackground(bg);
+    }
+
     private void buildTargetList() {
         items.clear();
         // 一次扫描拿到所有 LAUNCHER 图标，按包名索引 —— 和 launcher 用的是同一份 Drawable。
@@ -190,14 +238,22 @@ public final class SelfTestActivity extends Activity {
             }
             Drawable icon = ri.loadIcon(pm);
             if (icon != null) {
-                icons.put(ri.activityInfo.packageName, icon);
+                icons.put(ri.activityInfo.packageName, asAdaptiveIcon(icon));
             }
         }
-        Drawable fallback = pm.getDefaultActivityIcon();
+        Drawable fallback = asAdaptiveIcon(pm.getDefaultActivityIcon());
         for (TargetSpec t : TargetCatalog.installed(this, getPackageName())) {
             Drawable icon = icons.get(t.pkg);
             items.add(new AppItem(t, icon != null ? icon : fallback));
         }
+    }
+
+    /** 统一按 adaptive icon 显示：已是自适应图标的原样使用，旧图标补背景层后作为前景。 */
+    private static Drawable asAdaptiveIcon(Drawable raw) {
+        if (raw instanceof AdaptiveIconDrawable) {
+            return raw;
+        }
+        return new AdaptiveIconDrawable(new ColorDrawable(Color.WHITE), raw);
     }
 
     private void refreshLocked() {
@@ -254,11 +310,19 @@ public final class SelfTestActivity extends Activity {
                 box = new LinearLayout(SelfTestActivity.this);
                 box.setOrientation(LinearLayout.VERTICAL);
                 box.setGravity(Gravity.CENTER);
-                box.setPadding(dp(4), dp(10), dp(4), dp(8));
+                // 车机模式给图标和文字更均衡的上下留白，避免行与行挤在一起。
+                if (ucarMode) {
+                    box.setPadding(dp(6), dp(14), dp(6), dp(12));
+                } else {
+                    box.setPadding(dp(4), dp(10), dp(4), dp(8));
+                }
 
                 ImageView iv = new ImageView(SelfTestActivity.this);
-                iv.setLayoutParams(new LinearLayout.LayoutParams(dp(ICON_DP), dp(ICON_DP)));
-                iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                // 车机模式图标固定 98px（原约 120px 偏大），手机模式保持 48dp。
+                int iconPx = ucarMode ? ICON_PX_UCAR : dp(ICON_DP);
+                iv.setLayoutParams(new LinearLayout.LayoutParams(iconPx, iconPx));
+                // adaptive icon 按 mask 裁切，CENTER_CROP 让前景铺满图标区域。
+                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 box.addView(iv);
 
                 TextView tv = new TextView(SelfTestActivity.this);
@@ -267,7 +331,7 @@ public final class SelfTestActivity extends Activity {
                         LinearLayout.LayoutParams.WRAP_CONTENT));
                 tv.setGravity(Gravity.CENTER);
                 tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f);
-                tv.setTextColor(Color.rgb(0x33, 0x33, 0x33));
+                tv.setTextColor(Color.rgb(0xE8, 0xEA, 0xEE));
                 tv.setMaxLines(1);
                 tv.setEllipsize(TextUtils.TruncateAt.END);
                 box.addView(tv);
@@ -280,7 +344,7 @@ public final class SelfTestActivity extends Activity {
             h.icon.setImageDrawable(it.icon);
             h.label.setText(it.spec.label);
             box.setBackgroundColor(!ucarMode && TextUtils.equals(it.spec.pkg, lockedPkg)
-                    ? Color.rgb(0xE3, 0xF2, 0xFD) : Color.TRANSPARENT);
+                    ? Color.argb(0x42, 0x42, 0xA5, 0xFF) : Color.TRANSPARENT);
             return box;
         }
     }

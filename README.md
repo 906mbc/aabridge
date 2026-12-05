@@ -19,7 +19,7 @@ Shizuku UserService（shell 身份，:task 进程）
 ## 功能
 
 - **AA 侧只做一件事**：把宿主给的 Surface 交给虚拟屏，不套娃、不镜像手机主屏。
-- **主界面是应用抽屉**：图标直接取 launcher 的 `ResolveInfo.loadIcon`，点击即锁定目标。
+- **主界面是应用抽屉**：图标取 launcher 的 `ResolveInfo.loadIcon` 并统一按 adaptive icon 显示；背景用系统壁纸加暗色遮罩，跟 launcher 应用列表一致，白色图标也看得清。点击即锁定目标。
 - **三种上屏模式**（`TargetSpec.mode`）：
   | 模式 | 做法 | 适用 |
   |---|---|---|
@@ -29,7 +29,7 @@ Shizuku UserService（shell 身份，:task 进程）
 - **手势回注**：AA 的 `onClick/onScroll/onFling/onScale` 被拼成连续手势，在 shell 进程用 `InputManager.injectInputEvent` 直接注入虚拟屏，单指拖动、双指缩放都可用。
 - **自适应车机窗口**：AA 分屏/全屏/侧栏变化时读取稳定区（stable area），只 `resize` 虚拟屏不重建，目标 app 就地重排；切后台只断输出不释放屏，回来重挂 Surface，导航不会重新规划。
 - **高德手机版特化**：自动改写为 `com.autonavi.map.activity.UcarMapActivity`，附 `--ez isUcarMode true --ei screenMode 0`，并强制走 `task` 模式。
-- **车机抽屉模式**：`--ez isUcarMode true` 启动主界面时，点图标直接打开 app，不改锁定配置、不碰虚拟屏（格宽也切到适合远观的 110dp）。
+- **车机抽屉模式**：`--ez isUcarMode true` 启动主界面时，点图标直接打开 app，不改锁定配置、不碰虚拟屏（格宽 116dp、列间距均匀拉伸、行间距 20dp、网格整体居中；图标固定 98px，比原来的约 120px 略小）。
 
 ## 环境要求
 
@@ -55,7 +55,7 @@ gradle -p <repo> --offline :app:assembleDebug
 
 产物：`app/build/outputs/apk/debug/app-debug.apk`。
 
-当前版本 `6.18-ucar-cell-width`（versionCode 38）。debug 构建使用 Android Debug 签名；覆盖安装需要签名一致，换签名请先卸载旧版。
+当前版本 `6.21-adaptive-icon-98px`（versionCode 45）。debug 构建使用 Android Debug 签名；覆盖安装需要签名一致，换签名请先卸载旧版。
 
 ## 安装
 
@@ -194,3 +194,4 @@ adb shell am broadcast -n com.giga.aabridge/.priv.FlyscreenReceiver \
 | 6.16 | 主界面支持 `--ez isUcarMode true`，点图标直接打开 app |
 | 6.17 | 列数改在 `onMeasure` 计算（修复卡在 2 列），格宽 78dp |
 | 6.18 | 车机模式格宽单独用 110dp，手机模式仍 78dp |
+| 6.21 | 抽屉图标统一按 adaptive icon 显示；车机模式图标固定 98px、壁纸暗色背景、横纵间距均匀居中 |
