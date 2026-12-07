@@ -13,8 +13,11 @@ import org.json.JSONObject;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 目标目录：预设（assets/targets.json）+ 运行时动态发现（所有带 LAUNCHER 的已装 app）。
@@ -28,6 +31,8 @@ public final class TargetCatalog {
 
     private static final String PREF = "aabridge_target";
     private static final String KEY_CURRENT = "current";
+    /** 被用户标记隐藏的包名集合。只影响主界面/ucar 抽屉显示，不改锁定目标、不卸载、不停用。 */
+    private static final String KEY_HIDDEN = "hidden_packages";
 
     /** 高德手机版包名。选中它时强制走车机入口，避免普通入口跳回主屏 / 锁屏。 */
     public static final String AMAP_PHONE_PKG = "com.autonavi.minimap";
@@ -128,11 +133,23 @@ public final class TargetCatalog {
         return out;
     }
 
-    /** 所有可启动的第三方应用，按显示名排序。 */
+    /** 所有可见的第三方应用，按显示名排序。被标记隐藏的包不返回。 */
     public static List<TargetSpec> installed(Context ctx, String selfPackage) {
+        return installed(ctx, selfPackage, false);
+    }
+
+    /**
+     * 所有可启动的第三方应用，按显示名排序。
+     *
+     * @param includeHidden true 时连已隐藏的 app 一起返回（隐藏管理界面的「显示全部」模式）；
+     *                      false 用于主界面和 ucar 抽屉，隐藏项直接不出现。
+     */
+    public static List<TargetSpec> installed(Context ctx, String selfPackage,
+                                             boolean includeHidden) {
         PackageManager pm = ctx.getPackageManager();
         Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         List<ResolveInfo> ris = pm.queryIntentActivities(main, 0);
+        Set<String> hidden = includeHidden ? Collections.emptySet() : hiddenPackages(ctx);
         List<TargetSpec> out = new ArrayList<>();
         for (ResolveInfo ri : ris) {
             if (ri.activityInfo == null) {
@@ -140,6 +157,9 @@ public final class TargetCatalog {
             }
             String pkg = ri.activityInfo.packageName;
             if (pkg.equals(selfPackage) || pkg.startsWith("com.android.")) {
+                continue;
+            }
+            if (hidden.contains(pkg)) {
                 continue;
             }
             // 二次确认真的还在：部分 ROM 的 queryIntentActivities 会带出已卸载的幽灵入口。
@@ -154,6 +174,33 @@ public final class TargetCatalog {
         }
         out.sort(Comparator.comparing(s -> s.label == null ? "" : s.label));
         return out;
+    }
+
+    /** 该包是否已被用户标记隐藏。 */
+    public static boolean isHidden(Context ctx, String pkg) {
+        return pkg != null && hiddenPackages(ctx).contains(pkg);
+    }
+
+    /** 只切换隐藏标记；不动锁定目标，也不对 app 本身做任何事。 */
+    public static void setHidden(Context ctx, String pkg, boolean hidden) {
+        if (pkg == null || pkg.isEmpty()) {
+            return;
+        }
+        Set<String> next = hiddenPackages(ctx);
+        if (hidden) {
+            next.add(pkg);
+        } else {
+            next.remove(pkg);
+        }
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+                .edit().putStringSet(KEY_HIDDEN, next).apply();
+    }
+
+    /** SharedPreferences 返回的 Set 可能是不可变对象，必须复制一份再改。 */
+    private static Set<String> hiddenPackages(Context ctx) {
+        Set<String> saved = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+                .getStringSet(KEY_HIDDEN, Collections.emptySet());
+        return saved == null ? new HashSet<>() : new HashSet<>(saved);
     }
 
     /** 自检页/AA 会话共用的「当前目标」。没选过就用 targets.json 的 default。 */

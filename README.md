@@ -29,7 +29,7 @@ Shizuku UserService（shell 身份，:task 进程）
 - **手势回注**：AA 的 `onClick/onScroll/onFling/onScale` 被拼成连续手势，在 shell 进程用 `InputManager.injectInputEvent` 直接注入虚拟屏，单指拖动、双指缩放都可用。
 - **自适应车机窗口**：AA 分屏/全屏/侧栏变化时读取稳定区（stable area），只 `resize` 虚拟屏不重建，目标 app 就地重排；切后台只断输出不释放屏，回来重挂 Surface，导航不会重新规划。
 - **高德手机版特化**：自动改写为 `com.autonavi.map.activity.UcarMapActivity`，附 `--ez isUcarMode true --ei screenMode 0`，并强制走 `task` 模式。
-- **车机抽屉模式**：`--ez isUcarMode true` 启动主界面时，点图标直接打开 app，不改锁定配置、不碰虚拟屏（格宽 116dp、列间距均匀拉伸、行间距 20dp、网格整体居中；图标固定 98px，比原来的约 120px 略小）。
+- **车机抽屉模式**：`--ez isUcarMode true` 启动主界面时，点图标把 app 启动到抽屉当前所在的 display（车机虚拟屏），不改锁定配置、不建屏；display 承载不了 task 时自动回退主屏。图标按 display 长边 1/13 自适应（虚拟屏 1280 宽时约 98px），网格与手机模式共用一套自适应逻辑。
 
 ## 环境要求
 
@@ -55,7 +55,7 @@ gradle -p <repo> --offline :app:assembleDebug
 
 产物：`app/build/outputs/apk/debug/app-debug.apk`。
 
-当前版本 `6.21-adaptive-icon-98px`（versionCode 47）。debug 构建使用 Android Debug 签名；覆盖安装需要签名一致，换签名请先卸载旧版。
+当前版本 `6.21-adaptive-icon-98px`（versionCode 52）。debug 构建使用 Android Debug 签名；覆盖安装需要签名一致，换签名请先卸载旧版。
 
 ## 安装
 
@@ -83,7 +83,7 @@ adb shell pm enable com.giga.aabridge
 adb shell am start -n com.giga.aabridge/.ui.SelfTestActivity --ez isUcarMode true
 ```
 
-- `isUcarMode=true`：点图标 → `TargetLauncher.openOnMain()` 直接打开 app 到主屏（高德自动进 Ucar 车机界面），不写锁定、不建屏。
+- `isUcarMode=true`：点图标 → `TargetLauncher.openOnDisplay()` 用 `setLaunchDisplayId` 把 app 启动到抽屉所在 display（车机虚拟屏，高德自动进 Ucar 车机界面），不写锁定、不建屏；失败自动回退 `openOnMain()` 到主屏。
 - 默认 `false`：原来的锁定逻辑不变。
 
 > 注意：如果 `SelfTestActivity` 已在栈顶，再次 `am start` 会复用实例且 `extra` 不更新（没有 `onNewIntent`）。测车机模式时确保它不在栈顶。

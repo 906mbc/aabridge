@@ -9,6 +9,7 @@ import android.graphics.Color;
 import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -59,10 +60,13 @@ public final class SelfTestActivity extends Activity {
     private static final class AppItem {
         final TargetSpec spec;
         final Drawable icon;
+        /** 仅用于隐藏管理界面的标记显示；平时隐藏项根本不进列表。 */
+        final boolean hidden;
 
-        AppItem(TargetSpec spec, Drawable icon) {
+        AppItem(TargetSpec spec, Drawable icon, boolean hidden) {
             this.spec = spec;
             this.icon = icon;
+            this.hidden = hidden;
         }
     }
 
@@ -114,8 +118,11 @@ public final class SelfTestActivity extends Activity {
     private AppAdapter adapter;
     private int iconPx;
     private TextView lockedView;
+    private TextView hideToggleView;
     private String lockedPkg;
     private boolean ucarMode;
+    /** 手机默认界面的隐藏管理开关：开 = 显示全部 app，点图标切换隐藏标记。 */
+    private boolean hidingMode;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -156,11 +163,46 @@ public final class SelfTestActivity extends Activity {
         }
 
         if (!ucarMode) {
+            // 当前锁定文字和隐藏管理开关放在同一行，开关靠右，中间留出间隔，
+            // 不再让开关单独占一整行，顶部区块更紧凑。
+            LinearLayout statusRow = new LinearLayout(this);
+            statusRow.setOrientation(LinearLayout.HORIZONTAL);
+            statusRow.setGravity(Gravity.CENTER_VERTICAL);
+            statusRow.setPadding(0, 0, 0, dp(8));
+
             lockedView = new TextView(this);
             lockedView.setTextColor(Color.rgb(0x16, 0x77, 0xFF));
             lockedView.setTextSize(13f);
-            lockedView.setPadding(dp(18), 0, dp(18), dp(10));
-            root.addView(lockedView);
+            lockedView.setPadding(dp(18), 0, dp(10), 0);
+            lockedView.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            statusRow.addView(lockedView);
+
+            // 隐藏管理开关：只在默认界面出现。打开后显示全部 app（含已隐藏），
+            // 点图标只切隐藏标记；关闭后隐藏项从主界面和 ucar 抽屉一起消失。
+            hideToggleView = new TextView(this);
+            hideToggleView.setTextSize(13f);
+            hideToggleView.setPadding(dp(12), dp(7), dp(12), dp(7));
+            LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            toggleLp.rightMargin = dp(18);
+            hideToggleView.setLayoutParams(toggleLp);
+            hideToggleView.setOnClickListener(v -> {
+                hidingMode = !hidingMode;
+                updateHideToggle();
+                buildTargetList();
+                if (adapter != null) {
+                    adapter.notifyDataSetChanged();
+                }
+                if (hidingMode) {
+                    Toast.makeText(this, "隐藏管理已开启：点图标标记/取消隐藏",
+                            Toast.LENGTH_SHORT).show();
+                }
+            });
+            statusRow.addView(hideToggleView);
+            root.addView(statusRow);
+            updateHideToggle();
         }
 
         buildTargetList();
@@ -182,9 +224,24 @@ public final class SelfTestActivity extends Activity {
         grid.setAdapter(adapter);
         grid.setOnItemClickListener((AdapterView<?> parent, View v, int pos, long id) -> {
             AppItem it = items.get(pos);
+            if (!ucarMode && hidingMode) {
+                // 隐藏管理：只改标记，不启动、不锁定；再次点同一个 app 取消隐藏。
+                boolean nextHidden = !it.hidden;
+                TargetCatalog.setHidden(this, it.spec.pkg, nextHidden);
+                buildTargetList();
+                adapter.notifyDataSetChanged();
+                Toast.makeText(this, (nextHidden ? "已隐藏：" : "已取消隐藏：")
+                        + it.spec.label, Toast.LENGTH_SHORT).show();
+                return;
+            }
             if (ucarMode) {
-                // 车机模式：直接把 app 打开到主屏，不改锁定配置、不搬虚拟屏，也不弹提示。
-                TargetLauncher.openOnMain(this, it.spec);
+                // 车机模式：把 app 打开到抽屉当前所在的 display（车机虚拟屏），
+                // 这样车机屏能看到；不改锁定配置、不弹提示。display 承载不了 task 时
+                // openOnDisplay 内部自动回退主屏。
+                // Window.getDisplay() 是 API 30 才有，minSdk 26 用 getWindowManager 的兼容写法。
+                android.view.Display display = getWindowManager().getDefaultDisplay();
+                int displayId = display != null ? display.getDisplayId() : -1;
+                TargetLauncher.openOnDisplay(this, displayId, it.spec);
                 return;
             }
             TargetCatalog.saveCurrent(this, it.spec);
@@ -201,6 +258,17 @@ public final class SelfTestActivity extends Activity {
 
         setContentView(root);
         refreshLocked();
+    }
+
+    @Override
+    public void onBackPressed() {
+        // 车机抽屉由 launcher 拉起，back 不该把它退掉（否则露出背后内容）。
+        // app 前台时 back 由系统 task 栈逐级处理，退到底露出抽屉后在这里停住；
+        // 这样 MyCarlife 侧可以无脑注入 KEYCODE_BACK，无需判断 top 是否抽屉。
+        if (ucarMode) {
+            return;
+        }
+        super.onBackPressed();
     }
 
     /** 背景用手机 launcher 应用列表同款中灰色，不用壁纸/遮罩。 */
@@ -224,9 +292,11 @@ public final class SelfTestActivity extends Activity {
             }
         }
         Drawable fallback = asAdaptiveIcon(pm.getDefaultActivityIcon());
-        for (TargetSpec t : TargetCatalog.installed(this, getPackageName())) {
+        // 平时和 ucar 模式只取未隐藏的 app；隐藏管理打开时才把已隐藏的也列出来并标记。
+        for (TargetSpec t : TargetCatalog.installed(this, getPackageName(), hidingMode)) {
             Drawable icon = icons.get(t.pkg);
-            items.add(new AppItem(t, icon != null ? icon : fallback));
+            items.add(new AppItem(t, icon != null ? icon : fallback,
+                    TargetCatalog.isHidden(this, t.pkg)));
         }
     }
 
@@ -236,6 +306,27 @@ public final class SelfTestActivity extends Activity {
             return raw;
         }
         return new AdaptiveIconDrawable(new ColorDrawable(Color.WHITE), raw);
+    }
+
+    /** 隐藏管理开关的文案和底色的同步；开关状态不持久化，每次进默认界面都是关。 */
+    private void updateHideToggle() {
+        if (hideToggleView == null) {
+            return;
+        }
+        hideToggleView.setText(hidingMode
+                ? "隐藏 App：开  ·  点图标标记/取消隐藏"
+                : "隐藏 App：关  ·  点此管理");
+        hideToggleView.setTextColor(hidingMode
+                ? Color.WHITE : Color.rgb(0x16, 0x77, 0xFF));
+        hideToggleView.setBackground(hideToggleBackground(hidingMode));
+    }
+
+    private Drawable hideToggleBackground(boolean on) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setCornerRadius(dp(8));
+        gd.setColor(on ? Color.rgb(0x16, 0x77, 0xFF) : Color.WHITE);
+        gd.setStroke(1, Color.rgb(0x16, 0x77, 0xFF));
+        return gd;
     }
 
     private void refreshLocked() {
@@ -324,9 +415,17 @@ public final class SelfTestActivity extends Activity {
 
             AppItem it = items.get(pos);
             h.icon.setImageDrawable(it.icon);
-            h.label.setText(it.spec.label);
-            box.setBackgroundColor(!ucarMode && TextUtils.equals(it.spec.pkg, lockedPkg)
-                    ? Color.argb(0x42, 0x42, 0xA5, 0xFF) : Color.TRANSPARENT); // 锁定高亮：半透明蓝，灰底上可见
+            // 已隐藏项在管理界面里淡化图标 + 红字“已隐藏”前缀，避免和普通项混淆。
+            h.icon.setAlpha(it.hidden ? 0.4f : 1f);
+            h.label.setText(it.hidden ? "已隐藏 · " + it.spec.label : it.spec.label);
+            h.label.setTextColor(it.hidden
+                    ? Color.rgb(0xB3, 0x26, 0x1E) : Color.rgb(0x21, 0x21, 0x21));
+            if (it.hidden) {
+                box.setBackgroundColor(Color.argb(0x22, 0xB3, 0x26, 0x1E));
+            } else {
+                box.setBackgroundColor(!ucarMode && TextUtils.equals(it.spec.pkg, lockedPkg)
+                        ? Color.argb(0x42, 0x42, 0xA5, 0xFF) : Color.TRANSPARENT); // 锁定高亮：半透明蓝，灰底上可见
+            }
             return box;
         }
     }

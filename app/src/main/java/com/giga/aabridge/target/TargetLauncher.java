@@ -151,6 +151,46 @@ public final class TargetLauncher {
     }
 
     /**
+     * 车机抽屉模式（ucar）：把目标 app 启动到抽屉当前所在的 display（车机虚拟屏）。
+     *
+     * <p>和 {@link #openOnMain} 的唯一区别是多带了 {@code setLaunchDisplayId}：抽屉本身
+     * 跑在车机那块虚拟屏上，普通 {@code startActivity} 会让 app 落到主屏，车机屏上看不到。
+     * 显式指定 display 后 app 与抽屉同屏，返回键回到抽屉。
+     *
+     * <p>目标 display 承载不了 task（如 Android 16 的 OWN_CONTENT_ONLY 屏）时，
+     * {@code setLaunchDisplayId} 会被系统拒绝。捕获后回退到 {@link #openOnMain}，
+     * 保证车机抽屉不会因点一下图标就崩掉。
+     */
+    public static String openOnDisplay(Context ctx, int displayId, TargetSpec spec) {
+        if (displayId < 0) {
+            return openOnMain(ctx, spec);
+        }
+        if (spec == null || spec.pkg.isEmpty()) {
+            return "未配置目标 app";
+        }
+        TargetSpec t = TargetCatalog.normalize(TargetSpec.fromJson(spec.toJson()));
+        Intent it = launchIntent(ctx, t);
+        if (it == null) {
+            return "找不到启动入口: " + t.pkg;
+        }
+        it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (t.hasExtras()) {
+            applyExtras(it, t.extras());
+        }
+        try {
+            ActivityOptions opts = ActivityOptions.makeBasic();
+            opts.setLaunchDisplayId(displayId);
+            ctx.startActivity(it, opts.toBundle());
+            String msg = "已打开 " + t.describe() + " → display " + displayId;
+            BridgeLog.i(msg);
+            return msg;
+        } catch (Throwable e) {
+            BridgeLog.i("同屏启动失败(display " + displayId + ")，回退主屏: " + e);
+            return openOnMain(ctx, spec);
+        }
+    }
+
+    /**
      * 把 "[-e|--es] k v  [-ei|--ez] k v" 形式的 extras 转成 Intent.putExtra。
      * 只在 presentation 模式（ctx.startActivity）用到；task 模式由 shell 侧直接拼命令行。
      */
