@@ -6,7 +6,10 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Typeface;
 import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -58,6 +61,23 @@ public final class SelfTestActivity extends Activity {
     private static final float UCAR_ICON_CELL_RATIO = 0.7f;
     /** 抽屉背景：取手机 launcher 应用列表同款中灰色（截图取样 #C6C6C6），白色 adaptive icon 在灰底上才看得清。 */
     private static final int LAUNCHER_BG = Color.rgb(0xC6, 0xC6, 0xC6);
+    /** ucar 横屏时图标网格最多列数；列数到顶后网格不再变宽，右侧空间留给竖排「每日一句」。 */
+    private static final int UCAR_LANDSCAPE_MAX_COLS = 4;
+    /** 每日一句：按日期取模轮换，车机横屏右侧竖排展示。 */
+    private static final String[] DAILY_QUOTES = {
+            "生活不止眼前的苟且，还有诗和远方。",
+            "愿你出走半生，归来仍是少年。",
+            "星光不问赶路人，时光不负有心人。",
+            "且将新火试新茶，诗酒趁年华。",
+            "行到水穷处，坐看云起时。",
+            "长风破浪会有时，直挂云帆济沧海。",
+            "海内存知己，天涯若比邻。",
+            "人间有味是清欢。",
+            "心有山海，静而无边。",
+            "念念不忘，必有回响。",
+            "世上无难事，只怕有心人。",
+            "路漫漫其修远兮，吾将上下而求索。"
+    };
 
     private static final class AppItem {
         final TargetSpec spec;
@@ -75,6 +95,8 @@ public final class SelfTestActivity extends Activity {
     /** 按真实可用宽度定列数：横屏越宽列越多，竖屏收窄，始终尽量铺满。两种模式共用这套逻辑。 */
     private static final class AutoGrid extends GridView {
         private final int cellPx;
+        /** 列数上限，>0 时生效（ucar 横屏限 4 列）；默认 0 = 不限，保持原行为。 */
+        private int maxCols;
 
         AutoGrid(Context ctx, int cellPxArg) {
             super(ctx);
@@ -85,6 +107,10 @@ public final class SelfTestActivity extends Activity {
             setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
             setPadding(dp(ctx, 8), dp(ctx, 4), dp(ctx, 8), dp(ctx, 8));
             setClipToPadding(false);
+        }
+
+        void setMaxCols(int max) {
+            maxCols = max;
         }
 
         /**
@@ -99,7 +125,14 @@ public final class SelfTestActivity extends Activity {
             int avail = width - getPaddingLeft() - getPaddingRight();
             if (avail > 0 && cellPx > 0) {
                 // 列数要把列间距算进去（与手机模式原有逻辑一致）。
-                int cols = Math.max(2, avail / (cellPx + getHorizontalSpacing()));
+                int cols;
+                if (maxCols > 0) {
+                    // 横屏调用方给出的宽度正好按 maxCols 列算好，这里锁定列数，
+                    // STRETCH 后每列恰好 cellPx、列间距不变。
+                    cols = maxCols;
+                } else {
+                    cols = Math.max(2, avail / (cellPx + getHorizontalSpacing()));
+                }
                 if (cols != getNumColumns()) {
                     setNumColumns(cols);
                 }
@@ -111,6 +144,74 @@ public final class SelfTestActivity extends Activity {
             return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP,
                     v, c.getResources().getDisplayMetrics()));
         }
+    }
+
+    /** 传统中文竖排：文字逐列从上往下写，列从右往左推进（右起第一列）。 */
+    private static final class VerticalQuoteView extends View {
+        private final Paint paint;
+        private final String text;
+        private final int textPx;
+
+        VerticalQuoteView(Context ctx, String text, int textPx) {
+            super(ctx);
+            this.text = text;
+            this.textPx = textPx;
+            paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            paint.setColor(Color.rgb(0x33, 0x33, 0x33));
+            paint.setTextSize(textPx);
+            paint.setTextAlign(Paint.Align.CENTER);
+            // 每日一句用行楷（行草风格），字体放 assets；加载失败退回系统字体不影响主界面。
+            try {
+                paint.setTypeface(Typeface.createFromAsset(ctx.getAssets(), "fonts/xingkai.ttf"));
+            } catch (Throwable ignored) {
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0 || text == null || text.isEmpty()) {
+                return;
+            }
+            int padVertical = dp(getContext(), 16);
+            int charStep = Math.round(textPx * 1.18f);   // 每字竖直步进
+            int colWidth = Math.round(textPx * 1.6f);    // 每列占宽（含列间距，比原来宽松）
+            int usableH = h - padVertical * 2;
+            int perCol = Math.max(1, usableH / charStep);
+            int neededCols = (text.length() + perCol - 1) / perCol;
+            int cols = Math.min(neededCols, Math.max(1, w / colWidth));
+
+            // 整块在右侧区域内水平居中；右起第一列，依次向左。
+            float blockLeft = (w - cols * colWidth) / 2f;
+            // 各列「列底」对齐到同一条基线：末字落在最下，其余向上排。
+            // drawText 的 y 是基线，再留一个字高保证末字（含下沉标点）完整显示。
+            float bottomY = h - padVertical - textPx;
+
+            for (int c = 0; c < cols; c++) {
+                int start = c * perCol;
+                int end = Math.min(start + perCol, text.length());
+                int count = end - start;
+                float cx = blockLeft + (cols - c - 0.5f) * colWidth;
+                for (int i = 0; i < count; i++) {
+                    float cy = bottomY - (count - 1 - i) * charStep;
+                    canvas.drawText(String.valueOf(text.charAt(start + i)), cx, cy, paint);
+                }
+            }
+        }
+
+        private static int dp(Context c, float v) {
+            return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP,
+                    v, c.getResources().getDisplayMetrics()));
+        }
+    }
+
+    /** 每日一句：按当天在一年中的序号取模，天天轮换。 */
+    private static String dailyQuote() {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        int day = cal.get(java.util.Calendar.DAY_OF_YEAR);
+        return DAILY_QUOTES[day % DAILY_QUOTES.length];
     }
 
     /** 启动参数 "--ez isUcarMode true"：点图标直接打开 app，不走锁定逻辑。默认 false。 */
@@ -209,10 +310,12 @@ public final class SelfTestActivity extends Activity {
 
         buildTargetList();
         adapter = new AppAdapter();
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        // ucar 横屏网格限 4 列，右侧空间让给竖排每日一句；竖屏/手机模式保持原样。
+        final boolean ucarLandscape = ucarMode && dm.widthPixels > dm.heightPixels;
         if (ucarMode) {
             // 车机模式：图标取 display 长边的 1/13（车机虚拟屏长边 1280 时约 98px）。
             // 用长边而非 widthPixels：横竖屏切换/旋转时长边不变，基准稳定；不写死像素。
-            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
             int longSide = Math.max(dm.widthPixels, dm.heightPixels);
             iconPx = Math.round(longSide / UCAR_ICON_WIDTH_DIVISOR);
         } else {
@@ -223,6 +326,9 @@ public final class SelfTestActivity extends Activity {
                 ? Math.round(iconPx / UCAR_ICON_CELL_RATIO)
                 : dp(ICON_DP + CELL_PADDING_DP);
         AutoGrid grid = new AutoGrid(this, cellPx);
+        if (ucarLandscape) {
+            grid.setMaxCols(UCAR_LANDSCAPE_MAX_COLS);
+        }
         grid.setAdapter(adapter);
         grid.setOnItemClickListener((AdapterView<?> parent, View v, int pos, long id) -> {
             AppItem it = items.get(pos);
@@ -254,9 +360,32 @@ public final class SelfTestActivity extends Activity {
             }
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
         });
-        grid.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        root.addView(grid);
+        if (ucarLandscape) {
+            // 横屏：网格固定在左侧 4 列宽（列宽/间距和原来完全一致），右侧剩余空间放竖排每日一句。
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setClipChildren(false);
+
+            int gridWidth = grid.getPaddingLeft() + grid.getPaddingRight()
+                    + UCAR_LANDSCAPE_MAX_COLS * cellPx
+                    + (UCAR_LANDSCAPE_MAX_COLS - 1) * grid.getHorizontalSpacing();
+            grid.setLayoutParams(new LinearLayout.LayoutParams(
+                    gridWidth, LinearLayout.LayoutParams.MATCH_PARENT));
+            row.addView(grid);
+
+            VerticalQuoteView quote = new VerticalQuoteView(this,
+                    dailyQuote(), Math.round(iconPx * 0.62f));
+            quote.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+            row.addView(quote);
+
+            root.addView(row, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        } else {
+            grid.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+            root.addView(grid);
+        }
 
         setContentView(root);
         // 车机抽屉不显示锁定文字，也不改锁定配置，没必要读 SharedPreferences/assets。
