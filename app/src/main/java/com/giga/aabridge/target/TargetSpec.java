@@ -75,6 +75,12 @@ public final class TargetSpec {
         this.launchExtras = launchExtras == null ? "" : launchExtras;
     }
 
+    /** 深拷贝：normalize 前用，避免改到列表/配置里那份原始 spec。 */
+    public TargetSpec(TargetSpec other) {
+        this(other.id, other.label, other.pkg, other.activity,
+                other.mode, other.w, other.h, other.dpi, other.launchExtras);
+    }
+
     public static TargetSpec fromJson(JSONObject o) {
         return new TargetSpec(
                 o.optString("id", ""),

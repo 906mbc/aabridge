@@ -14,8 +14,9 @@ android {
         targetSdk 34
         // 6.21：adaptive icon；ucarMode 图标固定 98px、launcher 灰背景、横纵间距均匀居中。
         // 6.21 + master 6.20：合入未安装 app 剔除与锁定目标卸载回退。
-        versionCode 53
-        versionName '6.22-ucar-back-dismiss'
+        // 6.23：抽屉列表一次扫描 + 缓存启动入口，冷启动和点击启动都减少主线程开销。
+        versionCode 54
+        versionName '6.23-ucar-fast-list'
     }
 
     buildFeatures {

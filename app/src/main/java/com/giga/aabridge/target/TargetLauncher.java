@@ -4,6 +4,7 @@ import android.app.ActivityOptions;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.util.LruCache;
 
 import com.giga.aabridge.core.BridgeLog;
 import com.giga.aabridge.priv.CommandRunner;
@@ -18,7 +19,65 @@ import com.giga.aabridge.priv.Priv;
  */
 public final class TargetLauncher {
 
+    /** LAUNCHER 入口解析结果缓存：抽屉里点 app 时不必每次走一次 PackageManager 跨进程。 */
+    private static final LruCache<String, Intent> LAUNCH_INTENTS = new LruCache<>(64);
+
     private TargetLauncher() {
+    }
+
+    /** 返回副本，调用方随意加 flag/extras，不会污染缓存里的原始 Intent。 */
+    private static Intent cachedLaunchIntent(Context ctx, String pkg) {
+        if (pkg == null || pkg.isEmpty()) {
+            return null;
+        }
+        synchronized (LAUNCH_INTENTS) {
+            Intent cached = LAUNCH_INTENTS.get(pkg);
+            if (cached != null) {
+                return new Intent(cached);
+            }
+        }
+        Intent it = ctx.getPackageManager().getLaunchIntentForPackage(pkg);
+        if (it == null) {
+            return null;
+        }
+        synchronized (LAUNCH_INTENTS) {
+            LAUNCH_INTENTS.put(pkg, it);
+        }
+        return new Intent(it);
+    }
+
+    /**
+     * 丢掉一个包的入口缓存。app 更新换了 LAUNCHER Activity、或卸载重装后，缓存里的
+     * component 会一直启动失败，所以失败路径必须能把它踢掉重新解析。
+     */
+    private static void forgetLaunchIntent(String pkg) {
+        if (pkg == null || pkg.isEmpty()) {
+            return;
+        }
+        synchronized (LAUNCH_INTENTS) {
+            LAUNCH_INTENTS.remove(pkg);
+        }
+    }
+
+    /**
+     * 启动失败后的重试入口：清缓存重新解析 LAUNCHER，并把 extras 重新套上。
+     * 显式配置了 activity 的 spec 不适用（入口来自配置，重试结果一样），返回 null。
+     */
+    private static Intent relaunchAfterFailure(Context ctx, TargetSpec spec) {
+        if (spec.hasExplicitActivity()) {
+            return null;
+        }
+        forgetLaunchIntent(spec.pkg);
+        Intent retry = cachedLaunchIntent(ctx, spec.pkg);
+        if (retry == null) {
+            BridgeLog.i("入口缓存已失效，重解析仍找不到 launcher: " + spec.pkg);
+            return null;
+        }
+        retry.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (spec.hasExtras()) {
+            applyExtras(retry, spec.extras());
+        }
+        return retry;
     }
 
     public static String launch(Context ctx, int displayId, TargetSpec spec) {
@@ -53,6 +112,18 @@ public final class TargetLauncher {
         try {
             ctx.startActivity(it);
         } catch (Throwable t) {
+            Intent retry = relaunchAfterFailure(ctx, spec);
+            if (retry != null) {
+                try {
+                    ctx.startActivity(retry);
+                    String ok = "已重解析入口并启动 " + spec.describe()
+                            + "（原缓存入口失效，displayId=" + displayId + "）";
+                    BridgeLog.i(ok);
+                    return ok;
+                } catch (Throwable t2) {
+                    BridgeLog.i("重试仍失败 [" + spec.pkg + "]: " + t2);
+                }
+            }
             String msg = "启动失败 [" + spec.pkg + "]: " + t;
             BridgeLog.i(msg);
             return msg;
@@ -76,6 +147,17 @@ public final class TargetLauncher {
         String id = String.valueOf(displayId);
         if (comp != null) {
             CommandRunner.Result r = Priv.run("am", "start", "--display", id, "-n", comp);
+            if (!r.ok() && !spec.hasExplicitActivity()) {
+                // 和 startActivity 一样：缓存里的入口可能已过期（app 更新换了 Activity），
+                // 丢缓存重新解析，换到新 component 再发一次。
+                forgetLaunchIntent(spec.pkg);
+                String resolved = component(ctx, spec);
+                if (resolved != null && !resolved.equals(comp)) {
+                    BridgeLog.i("am start 失败(" + r.brief() + ")，换入口重试: " + resolved);
+                    comp = resolved;
+                    r = Priv.run("am", "start", "--display", id, "-n", comp);
+                }
+            }
             if (r.ok()) {
                 // taskId 每次启动都会变，这里每次都从 dumpsys 动态查，不存在缓存失效的问题；
                 // 已经在目标 display 上的 task 再 move-stack 只会刷一条 harmless 错误，跳过更干净。
@@ -110,6 +192,20 @@ public final class TargetLauncher {
             BridgeLog.i(msg);
             return msg;
         } catch (Throwable t) {
+            Intent retry = relaunchAfterFailure(ctx, spec);
+            if (retry != null) {
+                try {
+                    ActivityOptions opts = ActivityOptions.makeBasic();
+                    opts.setLaunchDisplayId(displayId);
+                    ctx.startActivity(retry, opts.toBundle());
+                    String ok = "已重解析入口并请求启动 " + spec.describe()
+                            + " → display " + displayId + "（原缓存入口失效）";
+                    BridgeLog.i(ok);
+                    return ok;
+                } catch (Throwable t2) {
+                    BridgeLog.i("重试仍失败 [" + spec.pkg + "]: " + t2);
+                }
+            }
             String msg = "启动失败 [" + spec.pkg + "]: " + t;
             BridgeLog.i(msg);
             return msg;
@@ -128,7 +224,7 @@ public final class TargetLauncher {
         if (spec == null || spec.pkg.isEmpty()) {
             return "未配置目标 app";
         }
-        TargetSpec t = TargetCatalog.normalize(TargetSpec.fromJson(spec.toJson()));
+        TargetSpec t = TargetCatalog.normalize(new TargetSpec(spec));
         Intent it = launchIntent(ctx, t);
         if (it == null) {
             return "找不到启动入口: " + t.pkg;
@@ -144,6 +240,17 @@ public final class TargetLauncher {
             BridgeLog.i(msg);
             return msg;
         } catch (Throwable e) {
+            Intent retry = relaunchAfterFailure(ctx, t);
+            if (retry != null) {
+                try {
+                    ctx.startActivity(retry);
+                    String ok = "已重解析入口并打开 " + t.describe() + "（原缓存入口失效）";
+                    BridgeLog.i(ok);
+                    return ok;
+                } catch (Throwable e2) {
+                    BridgeLog.i("重试仍失败 [" + t.pkg + "]: " + e2);
+                }
+            }
             String msg = "打开失败 [" + t.pkg + "]: " + e;
             BridgeLog.i(msg);
             return msg;
@@ -168,7 +275,7 @@ public final class TargetLauncher {
         if (spec == null || spec.pkg.isEmpty()) {
             return "未配置目标 app";
         }
-        TargetSpec t = TargetCatalog.normalize(TargetSpec.fromJson(spec.toJson()));
+        TargetSpec t = TargetCatalog.normalize(new TargetSpec(spec));
         Intent it = launchIntent(ctx, t);
         if (it == null) {
             return "找不到启动入口: " + t.pkg;
@@ -231,8 +338,7 @@ public final class TargetLauncher {
                     .setComponent(new ComponentName(spec.pkg, spec.activity))
                     .addCategory(Intent.CATEGORY_LAUNCHER);
         }
-        Intent it = ctx.getPackageManager().getLaunchIntentForPackage(spec.pkg);
-        return it == null ? null : new Intent(it);
+        return cachedLaunchIntent(ctx, spec.pkg);
     }
 
     /** 该 task 是否已经位于目标 display 上（避免重复 move-stack 刷屏）。 */
@@ -261,7 +367,7 @@ public final class TargetLauncher {
         if (spec.hasExplicitActivity()) {
             return spec.pkg + "/" + spec.activity;
         }
-        Intent it = ctx.getPackageManager().getLaunchIntentForPackage(spec.pkg);
+        Intent it = cachedLaunchIntent(ctx, spec.pkg);
         if (it != null && it.getComponent() != null) {
             return it.getComponent().flattenToString();
         }

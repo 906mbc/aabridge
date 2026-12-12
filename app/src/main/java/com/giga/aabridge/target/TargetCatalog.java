@@ -1,11 +1,9 @@
 package com.giga.aabridge.target;
 
 import android.content.Context;
-import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -14,13 +12,14 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 /**
- * 目标目录：预设（assets/targets.json）+ 运行时动态发现（所有带 LAUNCHER 的已装 app）。
+ * 目标目录：预设（assets/targets.json）+ 当前锁定目标 + 隐藏标记。
+ * 运行时「所有带 LAUNCHER 的已装 app」的扫描在 {@code SelfTestActivity#buildTargetList}
+ * 里做（主界面和 ucar 抽屉共用同一份扫描结果），这里不再提供第二套列表逻辑。
  *
  * <p>换高德底包的三种姿势，都不需要重新编译桥接 APK：
  * ① 包名不变 → 什么都不用做；
@@ -133,54 +132,6 @@ public final class TargetCatalog {
         return out;
     }
 
-    /** 所有可见的第三方应用，按显示名排序。被标记隐藏的包不返回。 */
-    public static List<TargetSpec> installed(Context ctx, String selfPackage) {
-        return installed(ctx, selfPackage, false);
-    }
-
-    /**
-     * 所有可启动的第三方应用，按显示名排序。
-     *
-     * @param includeHidden true 时连已隐藏的 app 一起返回（隐藏管理界面的「显示全部」模式）；
-     *                      false 用于主界面和 ucar 抽屉，隐藏项直接不出现。
-     */
-    public static List<TargetSpec> installed(Context ctx, String selfPackage,
-                                             boolean includeHidden) {
-        PackageManager pm = ctx.getPackageManager();
-        Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> ris = pm.queryIntentActivities(main, 0);
-        Set<String> hidden = includeHidden ? Collections.emptySet() : hiddenPackages(ctx);
-        List<TargetSpec> out = new ArrayList<>();
-        for (ResolveInfo ri : ris) {
-            if (ri.activityInfo == null) {
-                continue;
-            }
-            String pkg = ri.activityInfo.packageName;
-            if (pkg.equals(selfPackage) || pkg.startsWith("com.android.")) {
-                continue;
-            }
-            if (hidden.contains(pkg)) {
-                continue;
-            }
-            // 二次确认真的还在：部分 ROM 的 queryIntentActivities 会带出已卸载的幽灵入口。
-            if (!isInstalled(ctx, pkg)) {
-                continue;
-            }
-            CharSequence label = ri.loadLabel(pm);
-            String name = label == null ? pkg : label.toString();
-            // 选包 = 要把这个 app 整屏搬进虚拟屏，普通 app 没有副屏自渲染能力，
-            // 一律用 task 模式（高德手机版再由 normalize 换成 UcarMapActivity 入口）。
-            out.add(new TargetSpec(pkg, name, pkg, "", TargetSpec.MODE_TASK, 0, 0, 0));
-        }
-        out.sort(Comparator.comparing(s -> s.label == null ? "" : s.label));
-        return out;
-    }
-
-    /** 该包是否已被用户标记隐藏。 */
-    public static boolean isHidden(Context ctx, String pkg) {
-        return pkg != null && hiddenPackages(ctx).contains(pkg);
-    }
-
     /** 只切换隐藏标记；不动锁定目标，也不对 app 本身做任何事。 */
     public static void setHidden(Context ctx, String pkg, boolean hidden) {
         if (pkg == null || pkg.isEmpty()) {
@@ -196,8 +147,11 @@ public final class TargetCatalog {
                 .edit().putStringSet(KEY_HIDDEN, next).apply();
     }
 
-    /** SharedPreferences 返回的 Set 可能是不可变对象，必须复制一份再改。 */
-    private static Set<String> hiddenPackages(Context ctx) {
+    /**
+     * 当前隐藏包集合的副本。列表构建时读一次即可复用，避免每个条目都重新读 SharedPreferences。
+     * SharedPreferences 返回的 Set 可能是不可变对象，所以这里总是复制一份。
+     */
+    public static Set<String> hiddenPackages(Context ctx) {
         Set<String> saved = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
                 .getStringSet(KEY_HIDDEN, Collections.emptySet());
         return saved == null ? new HashSet<>() : new HashSet<>(saved);

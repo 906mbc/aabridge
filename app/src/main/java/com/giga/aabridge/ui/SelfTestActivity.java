@@ -3,6 +3,7 @@ package com.giga.aabridge.ui;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
@@ -30,9 +31,10 @@ import com.giga.aabridge.target.TargetLauncher;
 import com.giga.aabridge.target.TargetSpec;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
 
 /**
  * 手机端主界面：做成系统抽屉那样的图标网格，点选即锁定投屏目标。
@@ -257,7 +259,10 @@ public final class SelfTestActivity extends Activity {
         root.addView(grid);
 
         setContentView(root);
-        refreshLocked();
+        // 车机抽屉不显示锁定文字，也不改锁定配置，没必要读 SharedPreferences/assets。
+        if (!ucarMode) {
+            refreshLocked();
+        }
     }
 
     @Override
@@ -276,28 +281,70 @@ public final class SelfTestActivity extends Activity {
         root.setBackgroundColor(LAUNCHER_BG);
     }
 
+    /**
+     * 构建图标列表。冷启动优化：只扫一次 LAUNCHER，过滤和图标都基于同一份 ResolveInfo，
+     * 「是否安装」直接用 activityInfo.applicationInfo（不再每个包做一次 binder 调用），
+     * 图标只给最终要显示的包加载，隐藏集合只读一次。
+     *
+     * <p>这段跑在 onCreate 的主线程上，之前重复扫描 + 每包 getApplicationInfo 让
+     * 老机器上冷启动到 3 秒，AMS 都报了 resume/pause timeout。
+     */
     private void buildTargetList() {
         items.clear();
-        // 一次扫描拿到所有 LAUNCHER 图标，按包名索引 —— 和 launcher 用的是同一份 Drawable。
-        Map<String, Drawable> icons = new HashMap<>();
         PackageManager pm = getPackageManager();
+        Set<String> hidden = TargetCatalog.hiddenPackages(this);
+        String self = getPackageName();
         Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        List<AppItem> found = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        Drawable fallback = null;
         for (ResolveInfo ri : pm.queryIntentActivities(main, 0)) {
             if (ri.activityInfo == null) {
                 continue;
             }
-            Drawable icon = ri.loadIcon(pm);
-            if (icon != null) {
-                icons.put(ri.activityInfo.packageName, asAdaptiveIcon(icon));
+            String pkg = ri.activityInfo.packageName;
+            // 一个包可能有多个 LAUNCHER 入口，和 launcher 一样只取第一个。
+            if (pkg == null || !seen.add(pkg)) {
+                continue;
             }
+            if (pkg.equals(self) || pkg.startsWith("com.android.")) {
+                continue;
+            }
+            // 平时和 ucar 模式只取未隐藏的 app；隐藏管理打开时才把已隐藏的也列出来并标记。
+            boolean isHidden = hidden.contains(pkg);
+            if (isHidden && !hidingMode) {
+                continue;
+            }
+            ApplicationInfo ai = ri.activityInfo.applicationInfo;
+            if (ai != null) {
+                // 二次确认真的还在：部分 ROM 的 queryIntentActivities 会带出幽灵/停用入口。
+                // applicationInfo 是 query 时一并带回来的，不需要再 getApplicationInfo() 跨进程。
+                if ((ai.flags & ApplicationInfo.FLAG_INSTALLED) == 0 || !ai.enabled) {
+                    continue;
+                }
+            } else if (!TargetCatalog.isInstalled(this, pkg)) {
+                continue;
+            }
+            CharSequence label = ri.loadLabel(pm);
+            String name = label == null ? pkg : label.toString();
+            TargetSpec spec = new TargetSpec(pkg, name, pkg, "",
+                    TargetSpec.MODE_TASK, 0, 0, 0);
+            Drawable icon = ri.loadIcon(pm);
+            if (icon == null) {
+                if (fallback == null) {
+                    fallback = asAdaptiveIcon(pm.getDefaultActivityIcon());
+                }
+                // Drawable 带状态和回调，同一个实例塞进多个 ImageView 只有最后一个能收到刷新，
+                // 按 ConstantState 各发一份。
+                Drawable.ConstantState cs = fallback.getConstantState();
+                icon = cs != null ? cs.newDrawable(getResources()) : fallback;
+            } else {
+                icon = asAdaptiveIcon(icon);
+            }
+            found.add(new AppItem(spec, icon, isHidden));
         }
-        Drawable fallback = asAdaptiveIcon(pm.getDefaultActivityIcon());
-        // 平时和 ucar 模式只取未隐藏的 app；隐藏管理打开时才把已隐藏的也列出来并标记。
-        for (TargetSpec t : TargetCatalog.installed(this, getPackageName(), hidingMode)) {
-            Drawable icon = icons.get(t.pkg);
-            items.add(new AppItem(t, icon != null ? icon : fallback,
-                    TargetCatalog.isHidden(this, t.pkg)));
-        }
+        found.sort(Comparator.comparing(a -> a.spec.label == null ? "" : a.spec.label));
+        items.addAll(found);
     }
 
     /** 统一按 adaptive icon 显示：已是自适应图标的原样使用，旧图标补背景层后作为前景。 */
