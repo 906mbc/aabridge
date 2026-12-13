@@ -6,6 +6,8 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -175,6 +177,7 @@ public final class SelfTestActivity extends Activity {
             if (w <= 0 || h <= 0 || text == null || text.isEmpty()) {
                 return;
             }
+            // 整屏背景由 root 的 BitmapDrawable 提供，这里只画竖排文字。
             int padVertical = dp(getContext(), 16);
             int charStep = Math.round(textPx * 1.18f);   // 每字竖直步进
             int colWidth = Math.round(textPx * 1.6f);    // 每列占宽（含列间距，比原来宽松）
@@ -241,9 +244,17 @@ public final class SelfTestActivity extends Activity {
             });
         }
 
+        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        // ucar 横屏且背景图可用时，整屏铺竹子图（图 1280x720 与车机屏分辨率一致，
+        // 直接 FILL 铺满不拉伸）；其余情况保持原灰底。
+        final boolean ucarLandscape = ucarMode && metrics.widthPixels > metrics.heightPixels;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        setLauncherBackground(root);
+        if (ucarLandscape && setScreenBackground(root)) {
+            // 整屏竹子图已铺好，root 保持透明让图透出来。
+        } else {
+            setLauncherBackground(root);
+        }
 
         // 车机模式隐藏标题栏，只留图标；手机模式保留标题。
         if (!ucarMode) {
@@ -310,9 +321,8 @@ public final class SelfTestActivity extends Activity {
 
         buildTargetList();
         adapter = new AppAdapter();
-        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        android.util.DisplayMetrics dm = metrics;
         // ucar 横屏网格限 4 列，右侧空间让给竖排每日一句；竖屏/手机模式保持原样。
-        final boolean ucarLandscape = ucarMode && dm.widthPixels > dm.heightPixels;
         if (ucarMode) {
             // 车机模式：图标取 display 长边的 1/13（车机虚拟屏长边 1280 时约 98px）。
             // 用长边而非 widthPixels：横竖屏切换/旋转时长边不变，基准稳定；不写死像素。
@@ -408,6 +418,27 @@ public final class SelfTestActivity extends Activity {
     /** 背景用手机 launcher 应用列表同款中灰色，不用壁纸/遮罩。 */
     private void setLauncherBackground(View root) {
         root.setBackgroundColor(LAUNCHER_BG);
+    }
+
+    /**
+     * ucar 横屏整屏铺竹子背景图（assets/quote_bg.jpg，1280x720 与车机屏一致）。
+     * Gravity.FILL 直接铺满整个 root，图标网格和竖排文字叠在图上；加载失败返回 false，
+     * 由调用方退回灰底。手机模式/竖屏不调用这个方法。
+     */
+    private boolean setScreenBackground(View root) {
+        Bitmap bmp = null;
+        try {
+            bmp = BitmapFactory.decodeStream(getAssets().open("quote_bg.jpg"));
+        } catch (Throwable ignored) {
+        }
+        if (bmp == null) {
+            return false;
+        }
+        android.graphics.drawable.BitmapDrawable bd =
+                new android.graphics.drawable.BitmapDrawable(getResources(), bmp);
+        bd.setGravity(Gravity.FILL);
+        root.setBackground(bd);
+        return true;
     }
 
     /**

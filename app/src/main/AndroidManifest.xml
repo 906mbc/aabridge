@@ -30,7 +30,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@style/AppTheme">
 
         <!-- 模板类 Car App 必须声明 template。写 navigation 会被
              CAR.VALIDATOR 以 "Uses for TEMPLATE not defined" 拒掉，launcher 不出现。 -->

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ 系统启动闪屏：图标设透明、背景对齐抽屉灰，去掉居中的大 logo。 -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <!-- 闪屏背景用抽屉同款中灰，起屏和进入界面颜色一致，不闪白 -->
+        <item name="android:windowSplashScreenBackground">#C6C6C6</item>
+        <!-- 去掉系统默认的居中 app 图标（指向一个透明 drawable） -->
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_transparent</item>
+        <!-- 图标底色也去掉，避免残留一个圆 -->
+        <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
+        <item name="android:windowSplashScreenAnimationDuration">0</item>
+    </style>
+</resources>

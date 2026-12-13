@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 基础主题（API 26-30）：和原来的系统主题一致，行为不变。
+         API 31+ 由 values-v31/themes.xml 覆盖，去掉启动闪屏 logo。 -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar" />
+</resources>
