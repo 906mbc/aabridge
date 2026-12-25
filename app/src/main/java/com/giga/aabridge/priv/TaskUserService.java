@@ -12,6 +12,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.Process;
 import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.InputEvent;
@@ -35,10 +36,10 @@ import java.lang.reflect.Method;
  *
  * <p>两个坑记在这里：
  * <ol>
- *   <li>Android 14+ 校验「packageName 属于调用 uid」。app_process 进程没有包名，
- *       系统 context 的 getPackageName() 会给出 {@code "android"}，直接被
+ *   <li>Android 14+ 校验「packageName 属于调用 uid」。Shizuku 可能传入 AABridge 的
+ *       应用 Context，但其 UserService 实际以 shell/root UID 运行；直接使用应用包名会被
  *       {@code SecurityException: packageName must match the owner uid} 顶回来。
- *       所以必须用 DisplayManager 的 hidden 构造器 + 覆写包名的 ContextWrapper。</li>
+ *       shell 身份必须覆写为 {@code com.android.shell}，root 身份按系统惯例传 {@code null}。</li>
  *   <li>不能加 SUPPORTS_TOUCH（本 ROM 上该位被当作 SHOW_WHEN_LOCKED_INSECURE，
  *       PUBLIC 屏配它直接抛 IllegalArgumentException）。触摸改由 {@code input -d} 注入。</li>
  * </ol>
@@ -74,6 +75,8 @@ public final class TaskUserService extends ITaskService.Stub {
         private final Method inject;
         private final Method setDisplayId;
         private final Method obtainMulti;
+        private final Method setNativeFlags;
+        private final java.lang.reflect.Field nativePtrField;
         private final Handler handler;
         private final Runnable consume = this::drain;
 
@@ -97,6 +100,24 @@ public final class TaskUserService extends ITaskService.Stub {
                     MotionEvent.PointerProperties[].class, MotionEvent.PointerCoords[].class,
                     int.class, int.class, float.class, float.class,
                     int.class, int.class, int.class, int.class);
+
+            Method flagsMethod = null;
+            java.lang.reflect.Field ptrField = null;
+            try {
+                // Android 17 的 InputVerifier 会拒绝部分历史/厂商 MotionEvent flag，
+                // 直接让 system_server 原生 abort。注入前清成标准事件。
+                flagsMethod = MotionEvent.class.getDeclaredMethod(
+                        "nativeSetFlags", long.class, int.class);
+                flagsMethod.setAccessible(true);
+                ptrField = MotionEvent.class.getDeclaredField("mNativePtr");
+                ptrField.setAccessible(true);
+            } catch (Throwable t) {
+                android.util.Log.w("AABRIDGE_SH",
+                        "无法访问 MotionEvent flags 清理入口: " + t);
+            }
+            setNativeFlags = flagsMethod;
+            nativePtrField = ptrField;
+
             HandlerThread ht = new HandlerThread("aabridge-input");
             ht.setDaemon(true);
             ht.start();
@@ -136,6 +157,14 @@ public final class TaskUserService extends ITaskService.Stub {
 
         private void send(MotionEvent ev) {
             try {
+                int flagsBefore = ev.getFlags();
+                if (flagsBefore != 0) {
+                    android.util.Log.i("AABRIDGE_SH", "注入前非零 flags=0x"
+                            + Integer.toHexString(flagsBefore)
+                            + " action=" + ev.getActionMasked()
+                            + " display=" + displayId);
+                }
+                clearMotionFlags(ev);
                 setDisplayId.invoke(ev, displayId);
                 // ASYNC(0)：不阻塞、不等待 app 消费；顺序由单线程队列保证。
                 boolean ok = (Boolean) inject.invoke(im, ev, 0);
@@ -147,6 +176,18 @@ public final class TaskUserService extends ITaskService.Stub {
                 android.util.Log.e("AABRIDGE_SH", "injectInputEvent 抛错: " + t, t);
             } finally {
                 ev.recycle();
+            }
+        }
+
+        private void clearMotionFlags(MotionEvent ev) {
+            if (setNativeFlags == null || nativePtrField == null) {
+                return;
+            }
+            try {
+                long nativePtr = nativePtrField.getLong(ev);
+                setNativeFlags.invoke(null, nativePtr, 0);
+            } catch (Throwable t) {
+                android.util.Log.w("AABRIDGE_SH", "清理 MotionEvent flags 失败: " + t);
             }
         }
 
@@ -258,10 +299,18 @@ public final class TaskUserService extends ITaskService.Stub {
             destroy();
             killStalePeers();
             Context ctx = base != null ? base : systemContext();
-            String pkg = ctx.getPackageName();
-            if (pkg == null || pkg.equals("android")) {
-                // app_process 兜底路径：没有包名时用 shell 的，才能过 uid 校验。
+            // Shizuku 可能传入 AABridge 的应用 Context，但 UserService 实际运行在
+            // shell/root UID 下。DMS 会校验 packageName 与 Binder 调用方 UID 一致，
+            // 因此不能直接使用 Context 里的应用包名。
+            int processUid = Process.myUid();
+            String pkg;
+            if (processUid == Process.SHELL_UID) {
                 pkg = "com.android.shell";
+            } else if (processUid == Process.ROOT_UID) {
+                // root 没有普通应用包归属；Android 自身的 root 建屏路径传 null。
+                pkg = null;
+            } else {
+                pkg = ctx.getPackageName();
             }
             final String usePkg = pkg;
             Context renamed = new ContextWrapper(ctx) {
@@ -270,6 +319,9 @@ public final class TaskUserService extends ITaskService.Stub {
                     return usePkg;
                 }
             };
+            android.util.Log.i("AABRIDGE_SH",
+                    "建屏请求 uid=" + processUid + " package=" + usePkg
+                            + " size=" + Math.max(320, width) + "x" + Math.max(240, height));
             Constructor<DisplayManager> ctor =
                     DisplayManager.class.getDeclaredConstructor(Context.class);
             ctor.setAccessible(true);
